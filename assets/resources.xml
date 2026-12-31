@@ -3,5 +3,8 @@
     <file>home.html</file>
     <file>page.js</file>
     <file>chrome.css</file>
+    <file>bindings.tsv</file>
+    <file>commands.tsv</file>
+    <file>config.py</file>
   </gresource>
 </gresources>

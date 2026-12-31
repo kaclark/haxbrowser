@@ -22,8 +22,18 @@ class Fixture(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    ad_requested = False
+
     def do_GET(self):
         self.send_response(200)
+        if self.path == "/attachment":
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", 'attachment; filename="report.txt"')
+            self.end_headers()
+            self.wfile.write(b"private fixture")
+            return
+        if self.path == "/ad":
+            Fixture.ad_requested = True
         self.send_header("Content-Type", "text/html; charset=utf-8")
         if self.path == "/login":
             self.send_header("Set-Cookie", "signedin=yes; Path=/; Max-Age=3600; HttpOnly")
@@ -46,6 +56,8 @@ class Fixture(BaseHTTPRequestHandler):
         msg.onkeydown = e => {if(e.key === 'Enter') save()};
         setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<p>Ready</p>'),150);
         </script>""".replace("USER", user)
+        if self.path == "/blocked":
+            page += f'<img src="http://localhost:{self.server.server_port}/ad">'
         self.wfile.write(page.encode())
 
 
@@ -101,6 +113,127 @@ def stop():
     keys("Escape", "colon", "q", "Return")
     assert browser.wait(timeout=5) == 0
     assert not sock.exists()
+
+
+def ex(line, *extra):
+    keys("Escape", "colon")
+    sp.run(["xdotool", "type", "--delay", "6", "--", line], check=True)
+    keys(*extra, "Return")
+
+
+def active():
+    return next(t for t in tool("tabs")["tabs"] if t["active"])
+
+
+def extended():
+    config = Path(tmp, "CONFIG_HOME/haxbrowser/test")
+    downloads = Path(tmp, "downloads")
+    (config / "greasemonkey").mkdir(exist_ok=True)
+    (config / "userscripts").mkdir(exist_ok=True)
+    (config / "config.py").write_text(
+        "config.load_autoconfig()\n"
+        "c.downloads.location.directory = " + repr(str(downloads)) + "\n"
+        "config.bind('xb', 'bookmark-add')\n"
+        "c.url.searchengines = {'local': '" + url + "/search?q={}'}\n")
+    (config / "greasemonkey/test.user.js").write_text(
+        "// ==UserScript==\n// @match http://127.0.0.1/*\n// ==/UserScript==\n"
+        "document.body.dataset.script='ready';\n")
+    runner = config / "userscripts/test"
+    runner.write_text('#!/bin/sh\nprintf "tab-mute\\n" > "$QUTE_FIFO"\n')
+    runner.chmod(0o700)
+    (config / "blocked-hosts").write_text("0.0.0.0 localhost\n")
+    start("--allow-eval", url + "/account")
+    tool("wait", text="Signed in")
+    assert cli("evaluate", expression="document.body.dataset.script")["value"] == "ready"
+    assert tool("history", text="account")["items"][0]["visits"] >= 2
+    keys("x", "b")
+    assert tool("bookmarks")["items"][0]["url"] == url + "/account"
+    ex("quickmark-save desk")
+    assert tool("quickmarks")["items"][0]["title"] == "desk"
+    ex("open local hello world")
+    tool("wait", url=url + "/search?q=hello%20world")
+    ex("quickmark-load de", "Tab")
+    tool("wait", url=url + "/account")
+    ex("set zoom.default 125%")
+    ex("bind zc tab-clone")
+    keys("z", "c")
+    tool("wait", text="Signed in")
+    assert len(tool("tabs")["tabs"]) == 2
+    ex("tab-pin")
+    assert active()["pinned"]
+    ex("spawn -u test")
+    assert active()["muted"]
+    ex("tab-move -")
+    assert tool("tabs")["tabs"][0]["active"]
+    ex("tab-pin")
+    ex("tab-only")
+    assert len(tool("tabs")["tabs"]) == 1
+    keys("q", "a", "plus", "q")
+    assert active()["zoom"] == 1.1, active()
+    keys("at", "a")
+    assert abs(active()["zoom"] - 1.2) < .01
+    ex("session-save workspace")
+    ex("session-list")
+    tool("wait", text="workspace")
+    keys("d")
+    ex("session-load workspace")
+    tool("wait", text="Signed in")
+    assert active()["back"] and active()["muted"] and abs(active()["zoom"] - 1.2)<.01
+    ex("session-delete workspace")
+    keys("d")
+    ex("open -w " + url + "/window")
+    tool("wait", text="Signed in")
+    tabs = tool("tabs")["tabs"]
+    assert len({t["window"] for t in tabs}) == 2
+    first = tabs[0]
+    tool("focus", tab=first["id"])
+    time.sleep(.3)
+    ex("tab-take 2/1")
+    assert len({t["window"] for t in tool("tabs")["tabs"]}) == 1
+    tool("focus", tab=first["id"])
+    tool("wait")
+    for i in range(2):
+        assert tool("download", url=url + "/attachment")["requested"]
+        for _ in range(100):
+            items = tool("downloads")["items"]
+            if len(items)>i and items[0]["state"]!="running":
+                break
+            time.sleep(.05)
+        assert items[0]["state"] == "finished", items
+        path = Path(items[0]["path"])
+        assert path.parent == downloads and path.read_bytes() == b"private fixture"
+    assert len(list(downloads.iterdir())) == 2
+    ex("download-clear")
+    assert not tool("downloads")["items"]
+    ex("history")
+    tool("wait", text="/account")
+    keys("d")
+    ex("bookmark-list")
+    tool("wait", text="desk")
+    keys("d")
+    ex("open -t " + url + "/blocked")
+    tool("wait", text="Ready")
+    time.sleep(.2)
+    assert not Fixture.ad_requested, "blocked request reached the server"
+    keys("d")
+    ex("quit")
+    assert browser.wait(timeout=5) == 0
+    start(url + "/again")
+    tool("wait", text="Signed in")
+    assert active()["zoom"] == 1.25
+    keys("z", "c")
+    tool("wait")
+    assert len(tool("tabs")["tabs"]) == 2
+    assert tool("bookmarks")["items"] and tool("quickmarks")["items"]
+    ex("history-clear")
+    assert tool("history")["items"] == []
+    stop()
+    start("--private", url + "/account")
+    tool("wait", text="Guest")
+    assert tool("tabs")["private"] and not tool("history")["items"]
+    assert not tool("bookmarks")["items"]
+    stop()
+    print("PASS: library, completion, macros, filters, config.py, userscripts, downloads, private mode, windows and sessions")
 
 
 def exercise():
@@ -221,7 +354,7 @@ if __name__ == "__main__":
         for key in ["DATA_HOME", "CACHE_HOME", "CONFIG_HOME", "RUNTIME_DIR"]:
             os.environ["XDG_" + key] = tmp + "/" + key
             os.mkdir(tmp + "/" + key, 0o700)
-        os.environ.update(GDK_BACKEND="x11", WEBKIT_DISABLE_DMABUF_RENDERER="1", G_DEBUG="fatal-criticals")
+        os.environ.update(GDK_BACKEND="x11", WEBKIT_DISABLE_DMABUF_RENDERER="1", GIO_USE_VFS="local", G_DEBUG="fatal-criticals")
         sock = Path(tmp, "RUNTIME_DIR/haxbrowser/test.sock")
         url = f"http://127.0.0.1:{http.server_port}"
         threading.Thread(target=http.serve_forever, daemon=True).start()
@@ -231,6 +364,7 @@ if __name__ == "__main__":
         bridge = sp.Popen(["./haxmcp", *PROFILE_ARGS], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
         try:
             exercise()
+            extended()
             print("PASS: shared login, persistence, keyboard and agent control, MCP, isolation and pause")
         finally:
             bridge.stdin.close()

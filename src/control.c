@@ -242,6 +242,14 @@ static void dispatch(Request *r) {
         setbool(result, "paused", TRUE);
         return reply(r, result);
     }
+    if (eq(method,"downloads")) {
+        show_action(method,0);
+        return reply(r,downloads());
+    }
+    if (eq(method,"bookmarks") || eq(method,"history") || eq(method,"quickmarks")) {
+        show_action(method,0);
+        return reply(r,library_query(method,str(args,"text"),getint(args,"offset",0)));
+    }
     if (eq(method, "tabs")) {
         show_action(method, 0);
         return reply(r, list_tabs());
@@ -255,6 +263,12 @@ static void dispatch(Request *r) {
         return reply(r, list_tabs());
     }
     focus_tab(tab);
+    if (eq(method,"download")) {
+        download_url(url);
+        JsonObject *result=json_object_new();
+        setbool(result,"requested",TRUE);
+        return reply(r,result);
+    }
     if (eq(method, "events")) {
         JsonObject *out = json_object_new();
         JsonArray *events = json_array_new();

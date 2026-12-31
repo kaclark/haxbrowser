@@ -1,0 +1,119 @@
+# Derived from qutebrowser doc/help/commands.asciidoc, GPL-3.0-or-later
+adblock-update	Update block lists for both the host- and the Brave ad blocker.
+back	Go back in the history of the current tab.
+bind	Bind a key to a command.
+bookmark-add	Save the current page as a bookmark, or a specific url.
+bookmark-del	Delete a bookmark.
+bookmark-list	Show all bookmarks/quickmarks.
+bookmark-load	Load a bookmark.
+bookmarks-reload	Reload bookmarks from disk.
+clear-keychain	Clear the currently entered key chain.
+clear-messages	Clear all message notifications.
+click-element	Click the element matching the given filter.
+close	Close the current window.
+cmd-edit	Open an editor to modify the current command.
+cmd-later	Execute a command after some time.
+cmd-repeat	Repeat a given command.
+cmd-repeat-last	Repeat the last executed command.
+cmd-run-with-count	Run a command with the given count.
+cmd-set-text	Preset the statusbar to some text.
+config-clear	Set all settings back to their default.
+config-cycle	Cycle an option between multiple values.
+config-dict-add	Add a key/value pair to a dictionary option.
+config-dict-remove	Remove a key from a dict.
+config-diff	Show all customized options.
+config-edit	Open the config.py file in the editor.
+config-list-add	Append a value to a config option that is a list.
+config-list-remove	Remove a value from a list.
+config-source	Read a config.py file.
+config-unset	Unset an option.
+config-write-py	Write the current configuration to a config.py file.
+devtools	Toggle the developer tools (web inspector).
+devtools-focus	Toggle focus between the devtools/tab.
+download	Download a given URL, or current page if no URL given.
+download-cancel	Cancel the last/[count]th download.
+download-clear	Remove all finished downloads from the list.
+download-delete	Delete the last/[count]th download from disk.
+download-open	Open the last/[count]th download.
+download-remove	Remove the last/[count]th download from the list.
+download-retry	Retry the first failed/[count]th download.
+edit-text	Open an external editor with the currently selected form field.
+edit-url	Navigate to a url formed in an external editor.
+fake-key	Send a fake keypress or key string to the website or qutebrowser.
+forward	Go forward in the history of the current tab.
+fullscreen	Toggle fullscreen mode.
+greasemonkey-reload	Re-read Greasemonkey scripts from disk.
+help	Show help about a command or setting.
+hint	Start hinting.
+history	Show browsing history.
+history-clear	Clear all browsing history.
+home	Open main startpage in current tab.
+insert-text	Insert text at cursor position.
+jseval	Evaluate a JavaScript string.
+jump-mark	Jump to the mark named by `key`.
+macro-record	Start or stop recording a macro.
+macro-run	Run a recorded macro.
+message-error	Show an error message in the statusbar.
+message-info	Show an info message in the statusbar.
+message-warning	Show a warning message in the statusbar.
+messages	Show a log of past messages.
+mode-enter	Enter a key mode.
+navigate	Open typical prev/next links or navigate using the URL path.
+nop	Do nothing.
+open	Open a URL in the current/[count]th tab.
+print	Print the current/[count]th tab.
+process	Manage processes spawned by qutebrowser.
+quickmark-add	Add a new quickmark.
+quickmark-del	Delete a quickmark.
+quickmark-load	Load a quickmark.
+quickmark-save	Save the current page as a quickmark.
+quickmarks-reload	Reload quickmarks from disk.
+quit	Quit qutebrowser.
+reload	Reload the current/[count]th tab.
+report	Report a bug in qutebrowser.
+restart	Restart qutebrowser while keeping existing tabs open.
+save	Save configs and state.
+screenshot	Take a screenshot of the currently shown part of the page.
+scroll	Scroll the current tab in the given direction.
+scroll-page	Scroll the frame page-wise.
+scroll-px	Scroll the current tab by 'count * dx/dy' pixels.
+scroll-to-anchor	Scroll to the given anchor in the document.
+scroll-to-perc	Scroll to a specific percentage of the page.
+search	Search for a text on the current page. With no text, clear results.
+search-next	Continue the search to the ([count]th) next term.
+search-prev	Continue the search to the ([count]th) previous term.
+selection-follow	Follow the selected text.
+session-delete	Delete a session.
+session-load	Load a session.
+session-save	Save a session.
+set	Set an option.
+set-mark	Set a mark at the current scroll position in the current tab.
+spawn	Spawn an external command.
+stop	Stop loading in the current/[count]th tab.
+tab-clone	Duplicate the current tab.
+tab-close	Close the current/[count]th tab.
+tab-focus	Select the tab given as argument/[count].
+tab-give	Give the current tab to a new or existing window if win_id given.
+tab-move	Move the current tab according to the argument and [count].
+tab-mute	Mute/Unmute the current/[count]th tab.
+tab-next	Switch to the next tab, or switch [count] tabs forward.
+tab-only	Close all tabs except for the current one.
+tab-pin	Pin/Unpin the current/[count]th tab.
+tab-prev	Switch to the previous tab, or switch [count] tabs back.
+tab-select	Select tab by index or url/title best match.
+tab-take	Take a tab from another window.
+unbind	Unbind a keychain.
+undo	Re-open the last closed tab(s) or window.
+version	Show version information.
+view-source	Show the source of the current page in a new tab.
+window-only	Close all windows except for the current one.
+yank	Yank (copy) something to the clipboard or primary selection.
+zoom	Set the zoom level for the current tab.
+zoom-in	Increase the zoom level for the current tab.
+zoom-out	Decrease the zoom level for the current tab.
+downloads	List downloads.
+inspector	Inspect this page.
+session-list	List saved sessions.
+tabopen	Open a tab.
+config-write	Save settings.
+private	Open an ephemeral browser.

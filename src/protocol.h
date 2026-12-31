@@ -6,7 +6,7 @@
 
 #define REQUEST_LIMIT (128 * 1024)
 #define RESPONSE_LIMIT (24 * 1024 * 1024)
-#define VERSION "0.1.0"
+#define VERSION "0.2.0"
 #define setstr json_object_set_string_member
 #define setint json_object_set_int_member
 #define setbool json_object_set_boolean_member

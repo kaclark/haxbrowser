@@ -58,11 +58,11 @@
   // Variable-length, prefix-free home-row hints, ported from qutebrowser
   // browser/hints.py (_hint_scattered, _number_to_hint_str, _shuffle_hints).
   // SPDX-FileCopyrightText: Freya Bruhin (The Compiler) <mail@qutebrowser.org>
-  function hintCodes(n) {
-    const chars = 'asdfghjkl', base = chars.length;
-    let width = 1;
+  function hintCodes(n,p) {
+    const chars = p.chars.length > 1 ? p.chars : 'asdfghjkl', base = chars.length;
+    let width = p.width;
     while (base ** width < n) width++;
-    const short = width === 1 ? 0 : Math.floor((base ** width - n) / (base - 1));
+    const short = !p.scatter || width === p.width ? 0 : Math.floor((base ** width - n) / (base - 1));
     const groups = Array.from({length:base}, () => []);
     for (let i = 0; i < n; i++) {
       let v = i < short ? i : short * base + i - short, code = '';
@@ -70,7 +70,7 @@
         code = chars[v % base] + code;
         v = Math.floor(v / base);
       }
-      groups[i % base].push(code);
+      groups[p.scatter ? i % base : 0].push(code);
     }
     return groups.flat();
   }
@@ -79,21 +79,29 @@
     for (const h of hints) h.tag.remove();
     hints = [];
   }
+  let lastHint;
   function hint(p) {
+    lastHint = p;
+    const action = p.cmd.split(' ');
+    const linkOnly = /tab|links|window|download|yank/.test(p.cmd);
+    const images = action.includes('images');
     if (!p.prefix) {
       clear();
-      const targets = items().filter(el => {
+      const targets = (images ? [...document.images].filter(visible) : items()).filter(el => {
+        if (action.includes('inputs') && !editable(el)) return false;
         const r = el.getBoundingClientRect();
-        return (!p.tab || el.matches('a[href]')) && r.bottom > 0 && r.right > 0
+        return (!linkOnly || images || el.matches('a[href]')) && r.bottom > 0 && r.right > 0
           && r.top < innerHeight && r.left < innerWidth && !el.disabled;
       });
-      const codes = hintCodes(targets.length);
+      const codes = hintCodes(targets.length,p);
       hints = targets.map((el,i) => {
         const tag = document.createElement('span'), r = el.getBoundingClientRect();
         tag.style.cssText = 'all:initial;position:fixed;z-index:2147483647;pointer-events:none;background:#ffe58c;color:#201e28;font:bold 14px monospace;padding:2px 5px;border-radius:4px;box-shadow:0 1px 5px #0008';
         tag.style.left = Math.max(0,r.left) + 'px';
         tag.style.top = Math.max(0,r.top - 5) + 'px';
-        tag.textContent = codes[i];
+        tag.style.backgroundColor = p.bg;
+        tag.style.color = p.fg;
+        tag.textContent = p.upper ? codes[i].toUpperCase() : codes[i];
         document.documentElement.append(tag);
         return {tag, el, code:codes[i]};
       });
@@ -102,12 +110,117 @@
     const hit = hints.find(h => h.code === p.prefix);
     if (hit || !hints.some(h => h.code.startsWith(p.prefix))) {
       clear();
-      send('normal');
-      if (hit && p.tab) send('new', String(hit.el.href));
-      else if (hit) { hit.el.focus(); hit.el.click(); }
+      const rapid = hit && action.includes('--rapid');
+      if (!rapid) send('normal');
+      if (!hit) return;
+      const url = String(images ? hit.el.src : hit.el.href);
+      if (action.includes('tab-bg')) send('background',url);
+      else if (action.includes('tab') || action.includes('tab-fg')) send('new',url);
+      else if (action.includes('window')) send('window',url);
+      else if (action.includes('fill')) send('fill',url);
+      else if (action.includes('download')) send('download',url);
+      else if (action.includes('yank')) send('yank',url);
+      else if (action.includes('yank-primary')) send('primary',url);
+      else if (action.includes('hover')) hit.el.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
+      else if (images) location.assign(url);
+      else { hit.el.focus(); hit.el.click(); }
+      if (rapid) hint({...p,prefix:''});
+    }
+  }
+  const marks = new Map();
+  let extending = false;
+  function caret({cmd,count}) {
+    const sel = getSelection();
+    const [action,arg] = cmd.split(' ');
+    if (action === 'enter') {
+      extending = false;
+      if (!sel.rangeCount || !sel.anchorNode) {
+        const walker = document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+        for (let node; (node = walker.nextNode());) {
+          if (node.textContent.trim() && visible(node.parentElement)) { sel.collapse(node,0); break; }
+        }
+      }
+      return;
+    }
+    if (action === 'leave' || action === 'selection-drop') {
+      extending = false;
+      if (sel.rangeCount) sel.collapseToEnd();
+      return;
+    }
+    if (action === 'selection-toggle') {
+      extending = !extending;
+      if (arg === '--line') {
+        sel.modify('move','backward','lineboundary');
+        sel.modify('extend','forward','lineboundary');
+      }
+      return;
+    }
+    if (action === 'selection-reverse') {
+      if (sel.rangeCount) sel.setBaseAndExtent(sel.focusNode,sel.focusOffset,sel.anchorNode,sel.anchorOffset);
+      return;
+    }
+    if (action === 'selection-follow') {
+      const el = sel.focusNode?.parentElement?.closest('a') || document.activeElement;
+      if (el?.href && arg === '-t') send('new',el.href);
+      else el?.click();
+      return;
+    }
+    const dir = action.includes('prev') || action.includes('start-of-line') ||
+      action.includes('start-of-document') ? 'backward' : 'forward';
+    const granularity = action.endsWith('document') ? 'documentboundary' :
+      action.endsWith('block') ? 'paragraph' : action.endsWith('word') ? 'word' :
+      action.endsWith('line') ? (action.includes('-of-') ? 'lineboundary' : 'line') : 'character';
+    for (let i=0;i<count;i++) sel.modify(extending?'extend':'move',dir,granularity);
+    if (action.endsWith('block')) sel.modify(extending?'extend':'move',action.includes('end-')?'forward':'backward','paragraphboundary');
+    if (sel.rangeCount) {
+      const r = sel.getRangeAt(0).getBoundingClientRect();
+      if (r.top<0 || r.bottom>innerHeight) scrollBy(0,r.top-innerHeight/2);
+    }
+  }
+  function motion({cmd,count}) {
+    const [kind,a,b] = cmd.split(' '), n = count || 1, step = n*64;
+    if (kind==='scroll') scrollBy(a==='left'?-step:a==='right'?step:0,a==='up'?-step:a==='down'?step:0);
+    if (kind==='scroll-page') scrollBy(n*Number(a)*innerWidth,n*Number(b)*innerHeight);
+    if (kind==='scroll-px') scrollBy(n*Number(a),n*Number(b));
+    if (kind==='scroll-to-perc') scrollTo(0,(count||Number(a||100))*(document.scrollingElement.scrollHeight-innerHeight)/100);
+    if (kind==='scroll-to-anchor') document.getElementById(a)?.scrollIntoView();
+  }
+  function navigate({cmd,count}) {
+    const [target,tab] = cmd.split(' ');
+    let dest;
+    if (target==='up') {
+      dest = new URL(location);
+      dest.search = dest.hash = '';
+      for (let i=0;i<count;i++) dest = new URL(dest.pathname.endsWith('/')?'../':'.',dest);
+    } else if (target==='increment' || target==='decrement') {
+      dest = new URL(location);
+      const adjust = str => str.replace(/\d+(?!.*\d)/,s=>String(Math.max(0,Number(s)+(target==='increment'?count:-count))).padStart(s.length,'0'));
+      if (/\d/.test(dest.search)) dest.search = adjust(dest.search);
+      else dest.pathname = adjust(dest.pathname);
+    } else if (target==='prev' || target==='next') {
+      const re = target==='next' ? /^(next|more|older|[»›→>])/i : /^(prev|newer|[«‹←<])/i;
+      dest = document.querySelector('a[rel~="'+target+'"],link[rel~="'+target+'"]')?.href ||
+        [...document.links].find(el=>re.test(label(el)))?.href;
+    }
+    if (dest && /^https?:/.test(String(dest))) {
+      if (tab) send('new',String(dest));
+      else location.assign(String(dest));
     }
   }
   globalThis.hax = (op,p) => {
+    if (op === 'motion') return motion(p);
+    if (op === 'caret') return caret(p);
+    if (op === 'copy') return send(p.cmd,getSelection().toString());
+    if (op === 'mark') { marks.set(p.cmd,[scrollX,scrollY]); return; }
+    if (op === 'jump') { if (marks.has(p.cmd)) scrollTo(...marks.get(p.cmd)); return; }
+    if (op === 'navigate') return navigate(p);
+    if (op === 'click-selector') { document.querySelector(p.cmd)?.click(); return; }
+    if (op === 'key') { document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:p.cmd.replace(/[<>]/g,''),bubbles:true})); return; }
+    if (op === 'follow') {
+      const hit = hints.find(h=>h.code.startsWith(lastHint.prefix));
+      if (hit) hint({...lastHint,prefix:hit.code});
+      return;
+    }
     if (op === 'hint') return hint(p);
     if (op === 'unhint') return clear();
     if (op === 'clear') { clear(); document.activeElement?.blur(); return; }

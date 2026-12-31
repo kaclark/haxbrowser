@@ -68,6 +68,11 @@ typedef struct {
 } Tool;
 static const Tool tools[] = {
     {"tabs", "List the user's open tabs, ids, loading and history state. Check first.", "", ""},
+    {"history", "Search the profile's recent visits. Optional text filter, 100 rows per offset.", "", "text offset"},
+    {"bookmarks", "Search saved bookmarks, 100 rows per offset.", "", "text offset"},
+    {"quickmarks", "Search named quickmarks, 100 rows per offset.", "", "text offset"},
+    {"downloads", "List transfers, paths, progress and failures from this run.", "", ""},
+    {"download", "Download an HTTP(S) URL with the visible session into the browser download directory.", "url", "tab"},
     {"handoff", "Pause all agent access for private input or human review. Only the user can resume with F8 or the browser button.", "", ""},
     {"new_tab", "Open and focus a tab, optionally at a URL. Follow with wait.", "", "url"},
     {"focus", "Bring a tab into view.", "tab", ""},

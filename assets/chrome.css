@@ -22,3 +22,7 @@
 #shell #mode.input { color: #0f1f36; background: #91bcff; }
 #shell #action { color: #71e8bf; }
 #shell #cmd { color: #e8edf1; caret-color: #71e8bf; border-radius: 0; }
+#shell #completion {
+  color: #d6e0ea; background: #1b222a; padding: 10px 14px;
+  font: 13px monospace; border-top: 1px solid #35414d;
+}
