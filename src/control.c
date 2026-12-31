@@ -53,12 +53,11 @@ static void reply(Request *r, JsonObject *result) {
     r->timeout = g_timeout_add_seconds(5, expire, r);
     g_autofree char *text = encode(result);
     json_object_unref(result);
-    if (strlen(text) >= RESPONSE_LIMIT)
-        text[0] = 0;
+    if (strlen(text) >= RESPONSE_LIMIT) text[0] = 0;
     r->output = g_strconcat(*text ? text : "{\"error\":\"Response too large\"}", "\n", NULL);
     GOutputStream *out = g_io_stream_get_output_stream(G_IO_STREAM(r->connection));
-    g_output_stream_write_all_async(out, r->output, strlen(r->output), G_PRIORITY_DEFAULT,
-                                    r->cancel, written, r);
+    g_output_stream_write_all_async(out, r->output, strlen(r->output), G_PRIORITY_DEFAULT, r->cancel,
+                                    written, r);
 }
 
 static void fail(Request *r, const char *message) {
@@ -76,10 +75,14 @@ void control_closed(int id) {
 }
 
 static gboolean interrupted(Request *r) {
-    if (suspended || r->epoch != epoch) fail(r, "Agent control paused by user");
-    else if (g_cancellable_is_cancelled(r->cancel)) fail(r, "Operation timed out or tab closed");
-    else if (find_tab(r->tab) != current_tab()) fail(r, "Foreground tab changed. Check tabs.");
-    else return FALSE;
+    if (suspended || r->epoch != epoch)
+        fail(r, "Agent control paused by user");
+    else if (g_cancellable_is_cancelled(r->cancel))
+        fail(r, "Operation timed out or tab closed");
+    else if (find_tab(r->tab) != current_tab())
+        fail(r, "Foreground tab changed. Check tabs.");
+    else
+        return FALSE;
     return TRUE;
 }
 
@@ -136,8 +139,8 @@ static void press(WebKitWebView *view, const char *name) {
 static gboolean pointer_event(WebKitWebView *view, JsonObject *args) {
     GtkWidget *w = GTK_WIDGET(view);
     int x = getint(args, "x", -1), y = getint(args, "y", -1);
-    if (!gtk_widget_get_mapped(w) || x < 0 || y < 0 ||
-        x >= gtk_widget_get_allocated_width(w) || y >= gtk_widget_get_allocated_height(w))
+    if (!gtk_widget_get_mapped(w) || x < 0 || y < 0 || x >= gtk_widget_get_allocated_width(w) ||
+        y >= gtk_widget_get_allocated_height(w))
         return FALSE;
     GdkWindow *window = gtk_widget_get_window(w);
     GdkSeat *seat = gdk_display_get_default_seat(gtk_widget_get_display(w));
@@ -168,7 +171,8 @@ static void evaluated(GObject *source, GAsyncResult *res, gpointer data) {
     Request *r = data;
     const char *method = str(r->call, "method");
     g_autoptr(GError) err = NULL;
-    g_autoptr(JSCValue) value = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(source), res, &err);
+    g_autoptr(JSCValue) value =
+        webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(source), res, &err);
     if (interrupted(r)) return;
     g_autofree char *json = value ? jsc_value_to_json(value, 0) : NULL;
     g_autoptr(JsonObject) result = json ? parse_object(json) : NULL;
@@ -215,17 +219,17 @@ static gboolean run_page(gpointer data) {
     g_autofree char *args = encode(params);
     gboolean eval = eq(method, "evaluate");
     // Only the explicit, gated evaluate method executes supplied source.
-    g_autofree char *script = eval ?
-        g_strdup_printf("({value:(%s\n) ?? null})", str(params, "expression")) :
-        g_strdup_printf("hax('%s',%s)", method, args);
-    webkit_web_view_evaluate_javascript(view, script, -1, eval ? NULL : WORLD,
-                                        NULL, r->cancel, evaluated, r);
+    g_autofree char *script =
+        eval ? g_strdup_printf("({value:(%s\n) ?? null})", str(params, "expression"))
+             : g_strdup_printf("hax('%s',%s)", method, args);
+    webkit_web_view_evaluate_javascript(view, script, -1, eval ? NULL : WORLD, NULL, r->cancel,
+                                        evaluated, r);
     return G_SOURCE_REMOVE;
 }
 
 static void dispatch(Request *r) {
     if (suspended || r->epoch != epoch) return fail(r, "Agent control paused by user");
-    if (user_busy()) return fail(r, "User is entering a command or hint");
+    if (user_busy()) return fail(r, "User is interacting with the browser");
     if (active) return fail(r, "Browser busy. Retry after the current action.");
     r->call = parse_object(r->input->str);
     if (!r->call) return fail(r, "Invalid JSON object");
@@ -242,13 +246,26 @@ static void dispatch(Request *r) {
         setbool(result, "paused", TRUE);
         return reply(r, result);
     }
-    if (eq(method,"downloads")) {
-        show_action(method,0);
-        return reply(r,downloads());
+    if (eq(method, "undo_close")) {
+        g_autoptr(JsonObject) state = g_queue_pop_head(&browser.closed);
+        if (!state) return fail(r, "No closed tab");
+        Tab *restored = restore_tab(state);
+        show_action(method, restored->id);
+        return reply(r, tab_info(restored));
     }
-    if (eq(method,"bookmarks") || eq(method,"history") || eq(method,"quickmarks")) {
-        show_action(method,0);
-        return reply(r,library_query(method,str(args,"text"),getint(args,"offset",0)));
+    if (eq(method, "cancel_download")) {
+        show_action(method, 0);
+        if (!cancel_download(getint(args, "transfer", 0)))
+            return fail(r, "No matching running download");
+        return reply(r, downloads());
+    }
+    if (eq(method, "downloads")) {
+        show_action(method, 0);
+        return reply(r, downloads());
+    }
+    if (eq(method, "bookmarks") || eq(method, "history") || eq(method, "quickmarks")) {
+        show_action(method, 0);
+        return reply(r, library_query(method, str(args, "text"), getint(args, "offset", 0)));
     }
     if (eq(method, "tabs")) {
         show_action(method, 0);
@@ -259,15 +276,21 @@ static void dispatch(Request *r) {
     if (eq(method, "new_tab")) tab = new_tab(url, NULL);
     show_action(method, tab->id);
     if (eq(method, "close")) {
+        if (tab->pinned) return fail(r, "Tab is pinned");
         close_tab(tab);
         return reply(r, list_tabs());
     }
     focus_tab(tab);
-    if (eq(method,"download")) {
+    if (eq(method, "clone_tab")) {
+        g_autoptr(JsonObject) state = save_tab(tab, TRUE);
+        Tab *copy = restore_tab(state);
+        return reply(r, tab_info(copy));
+    }
+    if (eq(method, "download")) {
         download_url(url);
-        JsonObject *result=json_object_new();
-        setbool(result,"requested",TRUE);
-        return reply(r,result);
+        JsonObject *result = json_object_new();
+        setbool(result, "requested", TRUE);
+        return reply(r, result);
     }
     if (eq(method, "events")) {
         JsonObject *out = json_object_new();
@@ -283,8 +306,14 @@ static void dispatch(Request *r) {
     }
     if (eq(method, "pointer")) {
         if (!pointer_event(tab->view, args)) return fail(r, "Point outside visible web viewport");
-    } else if (eq(method, "navigate")) load_url(tab, url);
-    else if (eq(method, "reload")) webkit_web_view_reload(tab->view);
+    } else if (eq(method, "stop"))
+        webkit_web_view_stop_loading(tab->view);
+    else if (eq(method, "zoom"))
+        webkit_web_view_set_zoom_level(tab->view, getint(args, "percent", 100) / 100.);
+    else if (eq(method, "navigate"))
+        load_url(tab, url);
+    else if (eq(method, "reload"))
+        webkit_web_view_reload(tab->view);
     else if (eq(method, "back")) {
         if (!webkit_web_view_can_go_back(tab->view)) return fail(r, "No previous page");
         webkit_web_view_go_back(tab->view);
@@ -297,8 +326,9 @@ static void dispatch(Request *r) {
         r->deadline = g_get_monotonic_time() + 1000 * getint(args, "timeout", 5000);
         if (eq(method, "screenshot"))
             webkit_web_view_get_snapshot(tab->view, WEBKIT_SNAPSHOT_REGION_VISIBLE,
-                WEBKIT_SNAPSHOT_OPTIONS_NONE, r->cancel, captured, r);
-        else run_page(r);
+                                         WEBKIT_SNAPSHOT_OPTIONS_NONE, r->cancel, captured, r);
+        else
+            run_page(r);
         return;
     }
     reply(r, tab_info(tab));
@@ -327,10 +357,13 @@ static void read_more(Request *r) {
     g_input_stream_read_bytes_async(in, 4096, G_PRIORITY_DEFAULT, r->cancel, received, r);
 }
 
-static gboolean incoming(GSocketService *listener, GSocketConnection *connection,
-                         GObject *source, gpointer data) {
-    (void)listener; (void)source; (void)data;
-    g_autoptr(GCredentials) peer = g_socket_get_credentials(g_socket_connection_get_socket(connection), NULL);
+static gboolean incoming(GSocketService *listener, GSocketConnection *connection, GObject *source,
+                         gpointer data) {
+    (void)listener;
+    (void)source;
+    (void)data;
+    g_autoptr(GCredentials) peer =
+        g_socket_get_credentials(g_socket_connection_get_socket(connection), NULL);
     if (!peer || g_credentials_get_unix_user(peer, NULL) != getuid() || clients >= 32) return TRUE;
     Request *r = g_new0(Request, 1);
     clients++;
@@ -351,7 +384,7 @@ void control_start(const char *path, gboolean paused, gboolean allow_eval) {
     service = g_socket_service_new();
     g_unlink(path); // profile lock held by browser
     if (!g_socket_listener_add_address(G_SOCKET_LISTENER(service), addr, G_SOCKET_TYPE_STREAM,
-        G_SOCKET_PROTOCOL_DEFAULT, NULL, NULL, &err))
+                                       G_SOCKET_PROTOCOL_DEFAULT, NULL, NULL, &err))
         g_error("Cannot bind control socket: %s", err->message);
     g_signal_connect(service, "incoming", G_CALLBACK(incoming), NULL);
     g_socket_service_start(service);

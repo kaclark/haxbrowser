@@ -7,12 +7,11 @@
 typedef struct {
     int id;
     WebKitWebView *view;
-    GtkWidget *label;
+    GtkWidget *label, *icon;
     GQueue events;
     int seq;
     char *load_error;
     gboolean pinned;
-    double zoom;
     GtkWidget *close;
 } Tab;
 
@@ -45,7 +44,7 @@ typedef struct {
 
 typedef struct {
     WebKitWebContext *context;
-    gboolean paused, quitting, private_mode;
+    gboolean paused, quitting, private_mode, dialog;
     char *dir, *home, *script, *profile, *config, *executable;
     int last_id, last_window;
     GList *windows;
@@ -59,7 +58,7 @@ GtkNotebook *book(void);
 Tab *at(int n);
 const char *uri(Tab *t);
 void status(const char *message);
-void notice(const char *fmt, ...) G_GNUC_PRINTF(1,2);
+void notice(const char *fmt, ...) G_GNUC_PRINTF(1, 2);
 void mode(Mode next);
 void refresh(void);
 void prompt(const char *initial);
@@ -105,3 +104,5 @@ void extensions_reload(void);
 void extension_command(const char *cmd, const char *args);
 void settings_context(void);
 void toggle_agent(void);
+const char *scoped(const char *key, const char *url);
+gboolean cancel_download(int id);

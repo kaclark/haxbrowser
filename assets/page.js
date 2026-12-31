@@ -214,7 +214,20 @@
     if (op === 'mark') { marks.set(p.cmd,[scrollX,scrollY]); return; }
     if (op === 'jump') { if (marks.has(p.cmd)) scrollTo(...marks.get(p.cmd)); return; }
     if (op === 'navigate') return navigate(p);
-    if (op === 'click-selector') { document.querySelector(p.cmd)?.click(); return; }
+    if (op === 'click-selector') {
+      const [filter,...rest] = p.cmd.split(' '), value = rest.join(' ');
+      let hit;
+      if (filter === 'focused') hit = document.activeElement;
+      else if (filter === 'position') hit = document.elementFromPoint(...value.split(',').map(Number));
+      else if (filter === 'id') hit = document.getElementById(value);
+      else {
+        const matches = document.querySelectorAll(filter==='css' ? value : p.cmd);
+        if (matches.length===1) hit = matches[0];
+      }
+      if (hit) { hit.focus(); hit.click(); }
+      else send('notice','Expected one element');
+      return;
+    }
     if (op === 'key') { document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:p.cmd.replace(/[<>]/g,''),bubbles:true})); return; }
     if (op === 'follow') {
       const hit = hints.find(h=>h.code.startsWith(lastHint.prefix));

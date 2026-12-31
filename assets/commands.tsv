@@ -1,12 +1,12 @@
 # Derived from qutebrowser doc/help/commands.asciidoc, GPL-3.0-or-later
-adblock-update	Update block lists for both the host- and the Brave ad blocker.
+adblock-update	Refresh the configured hosts and WebKit filter lists.
 back	Go back in the history of the current tab.
 bind	Bind a key to a command.
 bookmark-add	Save the current page as a bookmark, or a specific url.
 bookmark-del	Delete a bookmark.
-bookmark-list	Show all bookmarks/quickmarks.
+bookmark-list	Show recent bookmarks and quickmarks.
 bookmark-load	Load a bookmark.
-bookmarks-reload	Reload bookmarks from disk.
+bookmarks-reload	Refresh the SQLite bookmark library.
 clear-keychain	Clear the currently entered key chain.
 clear-messages	Clear all message notifications.
 click-element	Click the element matching the given filter.
@@ -27,23 +27,23 @@ config-list-add	Append a value to a config option that is a list.
 config-list-remove	Remove a value from a list.
 config-source	Read a config.py file.
 config-unset	Unset an option.
-config-write-py	Write the current configuration to a config.py file.
-devtools	Toggle the developer tools (web inspector).
-devtools-focus	Toggle focus between the devtools/tab.
+config-write-py	Export customized settings to a new config.py.
+devtools	Show the WebKit inspector.
+devtools-focus	Bring the WebKit inspector forward.
 download	Download a given URL, or current page if no URL given.
-download-cancel	Cancel the last/[count]th download.
+download-cancel	Cancel a running download by id.
 download-clear	Remove all finished downloads from the list.
-download-delete	Delete the last/[count]th download from disk.
-download-open	Open the last/[count]th download.
-download-remove	Remove the last/[count]th download from the list.
-download-retry	Retry the first failed/[count]th download.
+download-delete	Delete a completed download by id.
+download-open	Open a completed download.
+download-remove	Forget a download without deleting its file.
+download-retry	Request a transfer again by id.
 edit-text	Open an external editor with the currently selected form field.
 edit-url	Navigate to a url formed in an external editor.
-fake-key	Send a fake keypress or key string to the website or qutebrowser.
+fake-key	Dispatch a DOM keydown event to the page.
 forward	Go forward in the history of the current tab.
 fullscreen	Toggle fullscreen mode.
 greasemonkey-reload	Re-read Greasemonkey scripts from disk.
-help	Show help about a command or setting.
+help	Show commands or the default key map.
 hint	Start hinting.
 history	Show browsing history.
 history-clear	Clear all browsing history.
@@ -60,19 +60,19 @@ messages	Show a log of past messages.
 mode-enter	Enter a key mode.
 navigate	Open typical prev/next links or navigate using the URL path.
 nop	Do nothing.
-open	Open a URL in the current/[count]th tab.
-print	Print the current/[count]th tab.
-process	Manage processes spawned by qutebrowser.
+open	Open a URL or search. Use -t, -b, -w or -p to choose a target.
+print	Show the print dialog for this page.
+process	List or stop a process started by this browser.
 quickmark-add	Add a new quickmark.
 quickmark-del	Delete a quickmark.
 quickmark-load	Load a quickmark.
 quickmark-save	Save the current page as a quickmark.
-quickmarks-reload	Reload quickmarks from disk.
-quit	Quit qutebrowser.
-reload	Reload the current/[count]th tab.
-report	Report a bug in qutebrowser.
-restart	Restart qutebrowser while keeping existing tabs open.
-save	Save configs and state.
+quickmarks-reload	Refresh the SQLite quickmark library.
+quit	Quit all browser windows in this profile.
+reload	Reload this page. Use -f to bypass the cache.
+report	Show a local diagnostic report.
+restart	Save the current session and restart.
+save	Write profile settings.
 screenshot	Take a screenshot of the currently shown part of the page.
 scroll	Scroll the current tab in the given direction.
 scroll-page	Scroll the frame page-wise.
@@ -89,7 +89,7 @@ session-save	Save a session.
 set	Set an option.
 set-mark	Set a mark at the current scroll position in the current tab.
 spawn	Spawn an external command.
-stop	Stop loading in the current/[count]th tab.
+stop	Stop loading the current tab.
 tab-clone	Duplicate the current tab.
 tab-close	Close the current/[count]th tab.
 tab-focus	Select the tab given as argument/[count].
@@ -103,9 +103,9 @@ tab-prev	Switch to the previous tab, or switch [count] tabs back.
 tab-select	Select tab by index or url/title best match.
 tab-take	Take a tab from another window.
 unbind	Unbind a keychain.
-undo	Re-open the last closed tab(s) or window.
+undo	Reopen a closed tab with its history.
 version	Show version information.
-view-source	Show the source of the current page in a new tab.
+view-source	Show the current DOM as HTML.
 window-only	Close all windows except for the current one.
 yank	Yank (copy) something to the clipboard or primary selection.
 zoom	Set the zoom level for the current tab.

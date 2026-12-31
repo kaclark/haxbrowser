@@ -161,6 +161,7 @@ def extended():
     assert len(tool("tabs")["tabs"]) == 2
     ex("tab-pin")
     assert active()["pinned"]
+    assert "pinned" in cli("close",False,tab=active()["id"])["error"]
     ex("spawn -u test")
     assert active()["muted"]
     ex("tab-move -")
@@ -169,22 +170,23 @@ def extended():
     ex("tab-only")
     assert len(tool("tabs")["tabs"]) == 1
     keys("q", "a", "plus", "q")
-    assert active()["zoom"] == 1.1, active()
+    assert active()["zoom"] == 1.35, active()
     keys("at", "a")
-    assert abs(active()["zoom"] - 1.2) < .01
+    assert abs(active()["zoom"] - 1.45) < .01
     ex("session-save workspace")
     ex("session-list")
     tool("wait", text="workspace")
     keys("d")
     ex("session-load workspace")
     tool("wait", text="Signed in")
-    assert active()["back"] and active()["muted"] and abs(active()["zoom"] - 1.2)<.01
+    assert active()["back"] and active()["muted"] and abs(active()["zoom"] - 1.45)<.01
     ex("session-delete workspace")
     keys("d")
     ex("open -w " + url + "/window")
     tool("wait", text="Signed in")
     tabs = tool("tabs")["tabs"]
     assert len({t["window"] for t in tabs}) == 2
+    ex("session-save two")
     first = tabs[0]
     tool("focus", tab=first["id"])
     time.sleep(.3)
@@ -218,13 +220,28 @@ def extended():
     keys("d")
     ex("quit")
     assert browser.wait(timeout=5) == 0
-    start(url + "/again")
+    start("--session", "two")
+    tool("wait", text="Signed in")
+    assert len({t["window"] for t in tool("tabs")["tabs"]}) == 2
+    tool("focus", tab=next(t for t in tool("tabs")["tabs"] if t["window"]==2)["id"])
+    time.sleep(.2)
+    ex("window-only")
+    assert len(tool("tabs")["tabs"]) == 1
+    tool("navigate",url=url + "/again")
     tool("wait", text="Signed in")
     assert active()["zoom"] == 1.25
     keys("z", "c")
     tool("wait")
     assert len(tool("tabs")["tabs"]) == 2
     assert tool("bookmarks")["items"] and tool("quickmarks")["items"]
+    duplicate=tool("clone_tab",tab=active()["id"])
+    tool("wait",tab=duplicate["id"])
+    assert tool("zoom",percent=150)["zoom"]==1.5
+    tool("close",tab=duplicate["id"])
+    tool("undo_close")
+    tool("wait")
+    assert active()["zoom"]==1.5
+    assert "error" in cli("cancel_download",False,transfer=999)
     ex("history-clear")
     assert tool("history")["items"] == []
     stop()
@@ -243,7 +260,7 @@ def exercise():
     rpc("notifications/initialized", notify=True)
     assert rpc("ping")["result"] == {}
     tools = {t["name"] for t in rpc("tools/list")["result"]["tools"]}
-    assert "snapshot" in tools and "evaluate" not in tools
+    assert len(tools)==30 and "snapshot" in tools and "evaluate" not in tools
     assert rpc("tools/call", {"name":"fill"})["error"]["code"] == -32602
     assert rpc("tools/call", {"name":"tabs"})["result"]["isError"]
     start("--paused", url + "/login")
@@ -339,7 +356,7 @@ def exercise():
     tool("wait", text="Signed in")
     assert cli("evaluate", expression="document.title") == {"value":"Test"}
     assert tool("close", tab=1)["tabs"][0]["id"] == 2
-    tool("wait", text="Haxbrowser")
+    tool("wait", text="Haxbrowser", timeout=15000)
     stop()
 
 
