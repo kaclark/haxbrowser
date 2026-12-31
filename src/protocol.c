@@ -46,6 +46,7 @@ typedef struct {
     int min, max; // 0,0 denotes string
 } Field;
 static const Field fields[] = {
+    {"app_id", "Profile-specific web app id from pwa_list or pwa_install.", 0, 0},
     {"tab", "Stable tab id from tabs. Defaults to the foreground tab.", 1, G_MAXINT},
     {"url", "Absolute HTTP(S) URL.", 0, 0},
     {"ref", "Element ref returned by snapshot in this document.", 0, 0},
@@ -69,6 +70,13 @@ typedef struct {
     const char *name, *description, *required, *optional;
 } Tool;
 static const Tool tools[] = {
+    {"pwa_info", "Inspect the page's web app manifest and installation status.", "", "tab"},
+    {"pwa_install", "Install or update the web app and its desktop launcher with user authorization.",
+     "", "tab"},
+    {"pwa_list", "List installed web apps in this profile.", "", ""},
+    {"pwa_launch", "Launch an installed web app in a visible window. Follow with wait.", "app_id", ""},
+    {"pwa_uninstall", "Remove a web app and launcher with user authorization. Keeps shared site data.",
+     "app_id", ""},
     {"tabs", "List the user's open tabs, ids, loading and history state. Check first.", "", ""},
     {"history", "Search the profile's recent visits. Optional text filter, 100 rows per offset.", "",
      "text offset"},
@@ -202,4 +210,42 @@ char *validate(const char *method, JsonObject *args) {
         !contains("Enter Escape Tab BackSpace Delete Left Right Up Down space", str(args, "key")))
         return g_strdup("Unsupported key");
     return NULL;
+}
+
+JsonObject *profile_request(const char *path, const char *method, JsonObject *args) {
+    g_autofree char *invalid = validate(method, args);
+    if (invalid) return failure(invalid);
+    g_autoptr(JsonObject) call = json_object_new();
+    setstr(call, "method", method);
+    setobj(call, "params", json_object_ref(args));
+    g_autofree char *json = encode(call);
+    g_autofree char *wire = g_strconcat(json, "\n", NULL);
+    if (strlen(wire) > REQUEST_LIMIT) return failure("Request exceeds 128 KiB");
+
+    g_autoptr(GSocketAddress) addr = g_unix_socket_address_new(path);
+    g_autoptr(GSocketClient) client = g_socket_client_new();
+    g_socket_client_set_timeout(client, 30);
+    g_autoptr(GError) err = NULL;
+    g_autoptr(GSocketConnection) conn =
+        g_socket_client_connect(client, G_SOCKET_CONNECTABLE(addr), NULL, &err);
+    if (!conn) return failure("Cannot reach this profile. Start haxbrowser with the same --profile.");
+    GIOStream *io = G_IO_STREAM(conn);
+    if (!g_output_stream_write_all(g_io_stream_get_output_stream(io), wire, strlen(wire), NULL, NULL,
+                                   &err))
+        return failure(err->message);
+    g_autoptr(GString) buf = g_string_new(NULL);
+    while (buf->len <= RESPONSE_LIMIT) {
+        char chunk[8192];
+        gssize n =
+            g_input_stream_read(g_io_stream_get_input_stream(io), chunk, sizeof chunk, NULL, &err);
+        if (n < 0) return failure(err->message);
+        if (n == 0) break;
+        g_string_append_len(buf, chunk, n);
+        if (chunk[n - 1] == '\n') {
+            JsonObject *result = parse_object(buf->str);
+            if (result) return result;
+            break;
+        }
+    }
+    return failure("Incomplete or invalid reply. Check the tab before retrying.");
 }

@@ -258,12 +258,17 @@ gboolean session(const char *operation, const char *name, gboolean history) {
             GtkNotebook *nb = GTK_NOTEBOOK(window->book);
             for (int i = 0; i < gtk_notebook_get_n_pages(nb); i++) {
                 Tab *t = g_object_get_data(G_OBJECT(gtk_notebook_get_nth_page(nb, i)), "tab");
+                if (t->pwa) continue; // App launchers have a separate lifecycle.
                 JsonObject *item = save_tab(t, history);
                 setint(item, "window", window->id);
                 setbool(item, "selected", i == gtk_notebook_get_current_page(nb));
                 if (t == current_tab()) setint(state, "active", json_array_get_length(tabs));
                 json_array_add_object_element(tabs, item);
             }
+        }
+        if (!json_array_get_length(tabs)) {
+            notice("No browser tabs to save");
+            return FALSE;
         }
         g_autofree char *text = encode(state);
         gboolean ok = g_file_set_contents(path, text, -1, NULL);

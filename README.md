@@ -2,7 +2,7 @@
 
 A Linux browser for an agent and a person sharing one visible session. The GTK window, keyboard commands, socket server, CLI and MCP server are written in C. WebKitGTK renders pages. A small script in an isolated WebKit world handles DOM inspection, form actions and hint overlays.
 
-This C port of [qutebrowser](https://github.com/qutebrowser/qutebrowser) uses its modal key map and command vocabulary. It includes multiple windows, completion, configurable bindings, named sessions, private browsing, history, bookmarks, downloads, filtering and scripts. See the [compatibility guide](docs/PORT.md) for differences in settings, command flags, extensions and engine behavior.
+This C port of [qutebrowser](https://github.com/qutebrowser/qutebrowser) uses its modal key map and command vocabulary. It includes multiple windows, completion, configurable bindings, named sessions, private browsing, installable Progressive Web Apps, history, bookmarks, downloads, filtering and scripts. See the [compatibility guide](docs/PORT.md) for differences in settings, command flags, extensions and engine behavior.
 
 ![Haxbrowser showing the pause button and last agent action](docs/browser.png)
 
@@ -52,6 +52,27 @@ codex mcp add haxbrowser-remote -- ssh -T desktop /home/me/.local/bin/haxmcp --p
 
 The bridge implements the [MCP tools protocol](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) over newline-delimited JSON-RPC. It negotiates revisions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05. It handles one request at a time. There is no browser TCP listener or Chrome DevTools Protocol endpoint.
 
+## Progressive Web Apps
+
+Visit an HTTPS site with a [web app manifest](https://www.w3.org/TR/appmanifest/). Click **Install app**, review the name and start URL, then choose **Install and open**. The launcher appears in the Linux application menu. Loopback HTTP sites also work for development. Installation and app management are disabled in private mode.
+
+| Command | Action |
+| --- | --- |
+| `:app-install` | Install from the current page or refresh an existing installation, including its icon and start URL. |
+| `:apps` | Show this profile's apps, start URLs and IDs. |
+| `:app-open ID` | Launch in a dedicated window. Type part of the app name and press Tab to complete the ID. |
+| `:app-remove ID` | Remove the launcher, icon and app record. Open windows and shared site data remain. |
+
+Both ID commands accept a unique prefix. From a terminal, use `./haxbrowser --profile work --app FULL_ID`. When the profile is running, desktop and terminal launches use its control socket and respect F8 pause. While paused, you can still launch from `:app-open`. A cold launch starts just the app. App tabs are excluded from saved browser sessions.
+
+Apps share the profile's sign-ins, [WebKit site storage](https://webkitgtk.org/reference/webkit2gtk/stable/flags.WebsiteDataTypes.html) and agent controls. The tab bar returns when you leave the app's scope or open another tab. The URL and F8 control stay visible in the status bar. Use Ctrl+V for the site's own keyboard shortcuts and Shift+Esc to return to browser commands.
+
+For agent use, call `pwa_info` with a tab ID to inspect the manifest. After user authorization, call `pwa_install` with that tab ID. Pass the returned `app_id` to `pwa_launch`, then use `wait` on the returned tab. `tabs` reports `manifest` when discovered, plus `app_id` and `in_scope` for launched app tabs. `pwa_list` returns the installed records. `pwa_uninstall` takes the full `app_id`.
+
+The installer requires a name or short name. The start URL, scope and manifest ID must share the page's origin, and the start URL must fall within scope. The installer fetches the manifest from the page, so site fetch restrictions can prevent installation. All apps use a dedicated GTK window regardless of the requested display mode. Haxbrowser leaves CSS display-mode detection to WebKit and never forces fullscreen. Offline launches depend on the site's service worker and cached content. Installing an app does not download the entire site.
+
+App records and icons live in the profile's `webapps/` directory. Launchers under `$XDG_DATA_HOME/applications/` use the absolute browser executable path. Run `:app-install` again after moving the executable.
+
 ## Agent workflow
 
 Start with `tabs`. Choose an explicit tab id to avoid acting on a different tab after the user switches. Addressing a tab brings it into view for page operations. Prefer `snapshot` and a returned `ref` over coordinates. After a navigation or action, wait for the expected URL, text or control. If a ref goes stale, inspect the page again. Check the result before retrying any action with side effects.
@@ -67,7 +88,7 @@ Start with `tabs`. Choose an explicit tab id to avoid acting on a different tab 
 ./haxctl --profile work handoff
 ```
 
-Run `./haxctl list` to see all method schemas, including optional evaluation. The MCP server advertises 30 tools by default.
+Run `./haxctl list` to see all method schemas, including optional evaluation. The MCP server advertises 35 tools by default.
 
 | Purpose | Methods | Behavior |
 | --- | --- | --- |
@@ -75,6 +96,7 @@ Run `./haxctl list` to see all method schemas, including optional evaluation. Th
 | Navigation | `navigate`, `back`, `forward`, `reload`, `stop`, `wait` | Navigation returns immediately. Wait checks the complete document twice and can require an exact URL, visible selector and rendered text. Default 5 s, maximum 20 s. |
 | Inspection | `snapshot`, `read`, `screenshot` | Snapshot gives a text preview and 100 controls per offset. Read pages through rendered text with offset and limit. Screenshot returns a viewport PNG as MCP image content or base64 in the CLI's png field. |
 | Interaction | `click`, `fill`, `select`, `press`, `scroll`, `pointer`, `zoom` | Use a document-scoped ref or unique CSS selector. Fill replaces text and emits input and change events. Press sends a supported key to WebKit. Scroll uses deltas or reveals an element. |
+| Web apps | `pwa_info`, `pwa_install`, `pwa_list`, `pwa_launch`, `pwa_uninstall` | [Inspect, install and launch web apps](#progressive-web-apps) in this profile. |
 | Library | `history`, `bookmarks`, `quickmarks` | Search the active profile with text and offset. |
 | Transfers | `download`, `downloads`, `cancel_download` | Start an HTTP(S) download, check paths and progress, or cancel a running transfer by id. |
 | Debugging | `events`, optional `evaluate` | Last 150 navigation, resource response and error events per tab. Pass the latest sequence as since. Use `:inspector` for interactive WebKit developer tools. |
@@ -126,7 +148,7 @@ sudo apt install python3 xvfb xauth xdotool dbus
 make test
 ```
 
-The suite uses a private X display, temporary XDG directories and a loopback HTTP fixture. It exercises real WebKit navigation, a simulated login across restarts, hints, tab and popup handling, form controls, pointer input, MCP, direct socket validation, handoff and cancellation. Python is used for tests and optional config.py compatibility. To check a separate running test profile with the Python MCP SDK, run `uv run --with 'mcp>=1.12,<2' tests/sdk_smoke.py PROFILE`.
+The suite uses a private X display, temporary XDG directories and a loopback HTTP fixture. It exercises real WebKit navigation, a simulated login across restarts, web app installation and offline relaunch with the server shut down, hints, tab and popup handling, form controls, pointer input, MCP, direct socket validation, handoff and cancellation. Python is used for tests and optional config.py compatibility. To check a separate running test profile with the Python MCP SDK, run `uv run --with 'mcp>=1.12,<2' tests/sdk_smoke.py PROFILE`.
 
 ## Source and license
 

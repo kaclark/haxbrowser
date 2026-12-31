@@ -11,7 +11,8 @@ typedef struct {
     GQueue events;
     int seq;
     char *load_error;
-    gboolean pinned;
+    gboolean pinned, manifest;
+    JsonObject *pwa;
     GtkWidget *close;
 } Tab;
 
@@ -33,7 +34,7 @@ void control_closed(int id);
 
 typedef enum { NORMAL, INSERT, COMMAND, HINT, CARET, PASS, REGISTER } Mode;
 typedef struct {
-    GtkWidget *window, *book, *entry, *bar, *status, *mode_label, *action, *agent, *completion;
+    GtkWidget *window, *book, *entry, *bar, *status, *mode_label, *action, *agent, *completion, *install;
     Mode mode;
     gboolean fullscreen, filling;
     int id, previous, selected, index, hist_index;
@@ -106,3 +107,13 @@ void settings_context(void);
 void toggle_agent(void);
 const char *scoped(const char *key, const char *url);
 gboolean cancel_download(int id);
+gboolean pwa_in_scope(Tab *tab);
+gboolean pwa_available(Tab *tab);
+void pwa_query(Tab *tab, gboolean with_icon, GCancellable *cancel, GAsyncReadyCallback callback,
+               gpointer data);
+JsonObject *pwa_finish(GObject *source, GAsyncResult *res);
+JsonObject *pwa_install(JsonObject *info);
+JsonObject *pwa_manage(const char *method, const char *id);
+void pwa_prompt(void);
+void pwa_command(const char *cmd, const char *args);
+void pwa_complete(const char *query);

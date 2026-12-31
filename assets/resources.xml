@@ -2,6 +2,7 @@
   <gresource prefix="/hax">
     <file>home.html</file>
     <file>page.js</file>
+    <file>pwa.js</file>
     <file>chrome.css</file>
     <file>bindings.tsv</file>
     <file>commands.tsv</file>

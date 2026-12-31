@@ -108,6 +108,8 @@ static void edited(GtkEditable *entry, Window *owner) {
             completion_prefix = prefix;
             if (eq(cmd, "set") || eq(cmd, "config-cycle") || eq(cmd, "config-unset"))
                 settings_complete(query);
+            else if (eq(cmd, "app-open") || eq(cmd, "app-remove"))
+                pwa_complete(query);
             else if (eq(cmd, "tab-select") || eq(cmd, "tab-focus")) {
                 for (int i = 0; i < gtk_notebook_get_n_pages(book()); i++) {
                     Tab *t = at(i);
@@ -695,6 +697,8 @@ static void execute(const char *line, int count) {
             notice("Cannot start private window");
         return;
     }
+    if (eq(cmd, "apps") || eq(cmd, "app-install") || eq(cmd, "app-open") || eq(cmd, "app-remove"))
+        return pwa_command(cmd, args);
     if (library_command(cmd, args, fresh)) return;
     if (eq(cmd, "open") || eq(cmd, "tabopen") || eq(cmd, "home")) {
         if (window) new_window();

@@ -12,11 +12,11 @@ build:
 	mkdir -p $@
 build/%.o: src/%.c | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(shell pkg-config --cflags $(CORE) $(GUI)) -MMD -MP -c $< -o $@
-build/assets.c: assets/resources.xml assets/page.js assets/home.html assets/chrome.css assets/bindings.tsv assets/commands.tsv assets/config.py | build
+build/assets.c: assets/resources.xml assets/page.js assets/pwa.js assets/home.html assets/chrome.css assets/bindings.tsv assets/commands.tsv assets/config.py | build
 	glib-compile-resources --sourcedir=assets --generate-source --target=$@ $<
 build/assets.o: build/assets.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(shell pkg-config --cflags gio-2.0) -c $< -o $@
-haxbrowser: build/browser.o build/library.o build/download.o build/settings.o build/extension.o build/commands.o build/control.o build/protocol.o build/assets.o
+haxbrowser: build/browser.o build/pwa.o build/library.o build/download.o build/settings.o build/extension.o build/commands.o build/control.o build/protocol.o build/assets.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(shell pkg-config --libs $(CORE) $(GUI)) $(LDLIBS)
 haxctl haxmcp: build/client.o build/protocol.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(shell pkg-config --libs $(CORE)) $(LDLIBS)

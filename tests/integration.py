@@ -125,6 +125,149 @@ def active():
     return next(t for t in tool("tabs")["tabs"] if t["active"])
 
 
+class WebApp(Fixture):
+    fetching = threading.Event()
+    proceed = threading.Event()
+
+    def do_GET(self):
+        self.send_response(200)
+        kind = "text/html"
+        if self.path == "/assets/app.webmanifest":
+            kind = "application/manifest+json"
+            body = json.dumps({"id": "notes#ignored", "name": "Notes\nExec=untrusted",
+                               "start_url": "../notes/start?app=1", "scope": "../notes/",
+                               "display": "standalone", "icons": [{"src":"icon.png", "sizes":"256x256"}]})
+        elif self.path == "/assets/icon.png":
+            kind = "image/png"
+            body = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        elif self.path == "/pending":
+            body = '<link rel="manifest" href="/slow"><p>Pending</p>'
+        elif self.path == "/slow":
+            kind = "application/manifest+json"
+            WebApp.fetching.set()
+            WebApp.proceed.wait(timeout=5)
+            body = '{"name":"Cancelled"}'
+        elif self.path == "/invalid":
+            kind = "application/manifest+json"
+            body = '{"name":"Bad","start_url":"https://example.com/app"}'
+        elif self.path == "/bad":
+            body = '<link rel="manifest" href="/invalid"><p>Bad app</p>'
+        elif self.path == "/notes/sw.js":
+            kind = "application/javascript"
+            body = """
+            self.addEventListener('install', event => event.waitUntil(
+              caches.open('v1').then(cache => cache.add('/notes/start?app=1'))));
+            self.addEventListener('fetch', event => {
+              if (event.request.mode === 'navigate')
+                event.respondWith(caches.match(event.request));
+            });"""
+        elif self.path == "/notes/setup":
+            body = """<link rel="manifest" href="../assets/app.webmanifest">
+            <p>Loading</p><script>
+            navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready)
+              .then(() => document.querySelector('p').textContent = 'Worker ready')
+              .catch(err => document.querySelector('p').textContent = err.message);
+            </script>"""
+        else:
+            user = "Signed in" if "signedin=yes" in self.headers.get("Cookie", "") else "Guest"
+            body = f"<title>Notes</title><p>Cached page · {user}</p>"
+        self.send_header("Content-Type", kind + ("; charset=utf-8" if isinstance(body, str) else ""))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body.encode() if isinstance(body, str) else body)
+
+
+def web_apps():
+    with ThreadingHTTPServer(("127.0.0.1", 0), WebApp) as server:
+        base = f"http://127.0.0.1:{server.server_port}"
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        start(url + "/login")
+        tool("wait", text="Ready")
+        assert "manifest" in cli("pwa_install", False)["error"]
+        tool("navigate", url=base + "/bad")
+        tool("wait", text="Bad app")
+        assert "this site" in cli("pwa_install", False)["error"]
+        assert not tool("pwa_list")["apps"]
+        tool("navigate", url=base + "/pending")
+        tool("wait", text="Pending")
+        pending = sp.Popen(["./haxctl", *PROFILE_ARGS, "pwa_install"], stdout=sp.PIPE)
+        assert WebApp.fetching.wait(timeout=3)
+        keys("F8")
+        WebApp.proceed.set()
+        assert "paused" in json.loads(pending.communicate(timeout=3)[0])["error"]
+        keys("F8")
+        assert not tool("pwa_list")["apps"]
+        tool("navigate", url=base + "/notes/setup")
+        tool("wait", text="Worker ready", timeout=10000)
+        assert active()["manifest"]
+        info = tool("pwa_info")
+        assert info["manifest_id"] == base + "/notes" and not info["installed"], info
+        assert info["scope"] == base + "/notes/" and info["display"] == "standalone"
+        app_id = info["app_id"]
+        installed = tool("pwa_install", tab=active()["id"])
+        assert installed["installed"] and installed["app_id"] == app_id
+        assert tool("pwa_install") == installed
+        assert tool("pwa_info") == installed
+        assert tool("pwa_list")["apps"] == [installed]
+        assert "error" in cli("pwa_uninstall", False, app_id="../lock")
+        launcher = Path(tmp, "DATA_HOME/applications", f"haxbrowser-{app_id}.desktop")
+        fields = launcher.read_text().splitlines()
+        assert [s for s in fields if s.startswith("Exec=")] == [
+            f'Exec="{ROOT}/haxbrowser" --profile test --app {app_id}']
+        icon = Path(tmp, "DATA_HOME/haxbrowser/test/webapps", app_id + ".png")
+        assert "Icon=" + str(icon) in fields, fields
+        assert icon.read_bytes().startswith(b"\x89PNG")
+        if shutil.which("desktop-file-validate"):
+            sp.run(["desktop-file-validate", launcher], check=True)
+        launch = ["./haxbrowser", *PROFILE_ARGS, "--app", app_id]
+        ex("apps")
+        tool("wait", text=app_id)
+        keys("d")
+        ex("app-open Notes", "Tab")
+        tool("wait", text="Cached page")
+        assert active()["app_id"] == app_id
+        tool("close", tab=active()["id"])
+        sp.run(launch, check=True, timeout=5)
+        tool("wait", text="Cached page · Signed in")
+        tab = active()
+        assert tab["in_scope"] and tab["app_id"] == app_id
+        standalone_height = tab["height"]
+        assert len({t["window"] for t in tool("tabs")["tabs"]}) == 2
+        tool("navigate", url=url + "/account")
+        tool("wait", text="Ready")
+        assert not active()["in_scope"] and active()["height"] < standalone_height
+        tool("back")
+        tool("wait", text="Cached page")
+        assert active()["in_scope"] and active()["height"] == standalone_height
+        tool("close", tab=tab["id"])
+        stop()
+        server.shutdown()
+
+    # The origin is unreachable. A new WebKit process must load from the persisted service worker.
+    start("--app", app_id)
+    tool("wait", text="Cached page · Signed in", timeout=10000)
+    assert len(tool("tabs")["tabs"]) == 1 and active()["in_scope"]
+    keys("F8")
+    assert "paused" in cli("pwa_list", False)["error"]
+    keys("F8")
+    stop()
+    start("--private", url + "/account")
+    tool("wait", text="Ready")
+    for name in ["pwa_list", "pwa_install", "pwa_info"]:
+        assert "private" in cli(name, False)["error"]
+    stop()
+    start(url + "/account")
+    tool("wait", text="Signed in")
+    tab = tool("pwa_launch", app_id=app_id)
+    tool("wait", text="Cached page")
+    tool("close", tab=tab["id"])
+    assert not tool("pwa_uninstall", app_id=app_id)["installed"]
+    assert not launcher.exists() and not icon.exists() and not tool("pwa_list")["apps"]
+    assert "Unknown" in cli("pwa_launch", False, app_id=app_id)["error"]
+    stop()
+    print("PASS: web app install, desktop launcher, shared profile, offline restart and removal")
+
+
 def extended():
     config = Path(tmp, "CONFIG_HOME/haxbrowser/test")
     downloads = Path(tmp, "downloads")
@@ -260,7 +403,8 @@ def exercise():
     rpc("notifications/initialized", notify=True)
     assert rpc("ping")["result"] == {}
     tools = {t["name"] for t in rpc("tools/list")["result"]["tools"]}
-    assert len(tools)==30 and "snapshot" in tools and "evaluate" not in tools
+    assert len(tools) == 35 and "snapshot" in tools and "evaluate" not in tools
+    assert {"pwa_info", "pwa_install", "pwa_list", "pwa_launch", "pwa_uninstall"} <= tools
     assert rpc("tools/call", {"name":"fill"})["error"]["code"] == -32602
     assert rpc("tools/call", {"name":"tabs"})["result"]["isError"]
     start("--paused", url + "/login")
@@ -381,6 +525,7 @@ if __name__ == "__main__":
         bridge = sp.Popen(["./haxmcp", *PROFILE_ARGS], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
         try:
             exercise()
+            web_apps()
             extended()
             print("PASS: shared login, persistence, keyboard and agent control, MCP, isolation and pause")
         finally:

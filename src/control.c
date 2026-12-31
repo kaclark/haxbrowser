@@ -227,6 +227,17 @@ static gboolean run_page(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
+static void manifest_ready(GObject *source, GAsyncResult *res, gpointer data) {
+    Request *r = data;
+    g_autoptr(JsonObject) info = pwa_finish(source, res);
+    if (interrupted(r)) return;
+    if (user_busy()) return fail(r, "User is interacting with the browser");
+    if (!has(info, "error") && eq(str(r->call, "method"), "pwa_install"))
+        return reply(r, pwa_install(info));
+    json_object_remove_member(info, "icon");
+    reply(r, g_steal_pointer(&info));
+}
+
 static void dispatch(Request *r) {
     if (suspended || r->epoch != epoch) return fail(r, "Agent control paused by user");
     if (user_busy()) return fail(r, "User is interacting with the browser");
@@ -245,6 +256,13 @@ static void dispatch(Request *r) {
         JsonObject *result = json_object_new();
         setbool(result, "paused", TRUE);
         return reply(r, result);
+    }
+    if (g_str_has_prefix(method, "pwa_") && browser.private_mode)
+        return fail(r, "Web apps disabled in private mode");
+    if (eq(method, "pwa_list") || eq(method, "pwa_launch") || eq(method, "pwa_uninstall")) {
+        JsonObject *out = pwa_manage(method, str(args, "app_id"));
+        show_action(method, getint(out, "id", 0));
+        return reply(r, out);
     }
     if (eq(method, "undo_close")) {
         g_autoptr(JsonObject) state = g_queue_pop_head(&browser.closed);
@@ -324,7 +342,9 @@ static void dispatch(Request *r) {
         active = r;
         r->tab = tab->id;
         r->deadline = g_get_monotonic_time() + 1000 * getint(args, "timeout", 5000);
-        if (eq(method, "screenshot"))
+        if (eq(method, "pwa_info") || eq(method, "pwa_install"))
+            pwa_query(tab, eq(method, "pwa_install"), r->cancel, manifest_ready, r);
+        else if (eq(method, "screenshot"))
             webkit_web_view_get_snapshot(tab->view, WEBKIT_SNAPSHOT_REGION_VISIBLE,
                                          WEBKIT_SNAPSHOT_OPTIONS_NONE, r->cancel, captured, r);
         else

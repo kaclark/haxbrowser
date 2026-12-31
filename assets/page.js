@@ -2,6 +2,25 @@
 // Runs in a WebKit isolated script world. The page cannot replace the registry.
 (() => {
   const send = (type, detail = '') => window.webkit.messageHandlers.hax.postMessage({type, detail});
+  if (isSecureContext && /^https?:$/.test(location.protocol)) {
+    let manifest = false;
+    const checkManifest = () => {
+      const found = !!document.querySelector('link[rel~="manifest" i][href]');
+      if (found !== manifest) {
+        manifest = found;
+        send('manifest', found ? 'yes' : 'no');
+      }
+    };
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) manifest = false;
+      checkManifest();
+    });
+    document.addEventListener('DOMContentLoaded', () => {
+      checkManifest();
+      if (document.head) new MutationObserver(checkManifest).observe(document.head,
+        {childList:true, subtree:true, attributes:true, attributeFilter:['rel','href']});
+    });
+  }
   const editable = el => el && (el.matches('input,textarea,select') || el.isContentEditable);
   document.addEventListener('focusin', e => send(editable(e.target) ? 'insert' : 'normal'), true);
   document.addEventListener('focusout', () => send('normal'), true);

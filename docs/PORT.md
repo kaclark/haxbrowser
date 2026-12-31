@@ -4,11 +4,12 @@ Haxbrowser follows the [qutebrowser command reference](https://github.com/qutebr
 
 ## Checking support
 
-The upstream command reference contains 112 public commands plus 60 commands used for modes, prompts and debugging. [The command index](../assets/commands.tsv) includes the 112 public names and six local commands. Use `:help` for the local index and `:help bindings` for the bundled [key map](../assets/bindings.tsv). The file includes normal, insert, hint, caret, passthrough and command bindings. The presence of a command name does not guarantee support for every upstream argument.
+The upstream command reference contains 112 public commands plus 60 commands used for modes, prompts and debugging. [The command index](../assets/commands.tsv) includes the 112 public names and ten local commands. Use `:help` for the local index and `:help bindings` for the bundled [key map](../assets/bindings.tsv). The file includes normal, insert, hint, caret, passthrough and command bindings. The presence of a command name does not guarantee support for every upstream argument.
 
 | Area | Haxbrowser behavior and differences |
 | --- | --- |
 | Windows and tabs | Use `:open -w URL`, `:tab-give`, `:tab-take WINDOW/INDEX`, `:window-only`, `:tab-clone`, `:tab-pin`, `:tab-mute` and `:tab-move`. Keyboard commands use positions starting at 1. The numbers shown on tabs are stable ids for MCP. Undo restores closed web tabs. It does not restore entire closed windows. |
+| Web apps | [Install, launch and remove Progressive Web Apps](../README.md#progressive-web-apps) with the desktop launcher, local commands or MCP. App tabs share profile data and stay out of browser session saves. |
 | Navigation | Use counts, `[[` / `]]`, `gu`, Ctrl+A/X, `gg`, `G`, `/text`, `?text`, `n` and `N`. Prev/next detection uses link relations and English labels. Page marks live in the current document. |
 | Input | Use `v` for caret mode, `V` for line selection, Ctrl+V for passthrough and Shift+Esc to leave it. Use `q` followed by a register to record, `q` to stop and `@` plus a register to replay. Macros record normal-mode commands in memory. Hints support letters and numbers. Word dictionaries and all rapid actions are not implemented. `:fake-key` dispatches a synthetic DOM event. |
 | Completion | Tab / Shift+Tab cycle through commands, settings, tabs, sessions and library matches. Up / Down traverse in-memory command history. Ctrl+D removes a suggestion from the current list. GTK handles native file and permission dialogs. |

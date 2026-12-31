@@ -2,6 +2,7 @@
 // Modal commands and bindings adapted from qutebrowser's config/configdata.yml.
 #define _GNU_SOURCE
 #include "browser.h"
+#include <errno.h>
 #include <fcntl.h>
 #include <glib/gstdio.h>
 #include <signal.h>
@@ -60,6 +61,11 @@ JsonObject *tab_info(Tab *t) {
     setint(o, "id", t->id);
     setint(o, "window", owner(t)->id);
     setbool(o, "pinned", t->pinned);
+    if (t->manifest) setbool(o, "manifest", TRUE);
+    if (t->pwa) {
+        setstr(o, "app_id", str(t->pwa, "app_id"));
+        setbool(o, "in_scope", pwa_in_scope(t));
+    }
     setbool(o, "muted", webkit_web_view_get_is_muted(t->view));
     json_object_set_double_member(o, "zoom", webkit_web_view_get_zoom_level(t->view));
     setstr(o, "url", uri(t));
@@ -150,10 +156,30 @@ void show_action(const char *method, int id) {
     }
 }
 
+// Keep the URL, agent activity and takeover control accessible without a tab strip.
+static void chrome(Tab *tab) {
+    if (!gtk_widget_get_parent(GTK_WIDGET(tab->view))) return;
+    Window *w = owner(tab);
+    GtkNotebook *nb = GTK_NOTEBOOK(w->book);
+    if (gtk_notebook_get_nth_page(nb, gtk_notebook_get_current_page(nb)) != GTK_WIDGET(tab->view))
+        return;
+    gboolean standalone = gtk_notebook_get_n_pages(nb) == 1 && pwa_in_scope(tab);
+    gtk_widget_set_visible(w->install, pwa_available(tab));
+    gboolean tabs_visible = gtk_notebook_get_show_tabs(nb);
+    if (tabs_visible == !standalone) return;
+    GtkWidget *actions = gtk_notebook_get_action_widget(nb, GTK_PACK_END);
+    g_object_ref(w->agent);
+    gtk_container_remove(GTK_CONTAINER(gtk_widget_get_parent(w->agent)), w->agent);
+    gtk_container_add(GTK_CONTAINER(standalone ? w->bar : actions), w->agent);
+    g_object_unref(w->agent);
+    gtk_notebook_set_show_tabs(nb, !standalone);
+}
+
 void refresh(void) {
     Tab *tab = current_tab();
     if (!tab || browser.quitting) return;
-    const char *title = webkit_web_view_get_title(tab->view);
+    chrome(tab);
+    const char *title = pwa_in_scope(tab) ? str(tab->pwa, "name") : webkit_web_view_get_title(tab->view);
     g_autofree char *text =
         g_strdup_printf("%s  —  Haxbrowser [%s]", title && *title ? title : "New tab", browser.profile);
     gtk_window_set_title(GTK_WINDOW(app.window), text);
@@ -193,7 +219,10 @@ void tab_update(Tab *tab) {
     gtk_label_set_xalign(GTK_LABEL(tab->label), eq(setting("tabs.title.alignment"), "left") ? 0 : 0.5);
     gtk_widget_set_tooltip_text(tab->label, enabled("tabs.tooltips") ? uri(tab) : NULL);
     gtk_label_set_text(GTK_LABEL(tab->label), label);
-    if (current_tab() == tab) refresh();
+    if (current_tab() == tab)
+        refresh();
+    else
+        chrome(tab);
 }
 
 static void changed(WebKitWebView *view, GParamSpec *spec, Tab *t) {
@@ -260,6 +289,10 @@ static void message(WebKitUserContentManager *manager, WebKitJavascriptResult *r
     g_autofree char *json = jsc_value_to_json(webkit_javascript_result_get_js_value(result), 0);
     g_autoptr(JsonObject) msg = json ? parse_object(json) : NULL;
     const char *type = str(msg, "type"), *detail = str(msg, "detail");
+    if (eq(type, "manifest")) {
+        tab->manifest = eq(detail, "yes");
+        chrome(tab);
+    }
     if (eq(type, "error")) record(tab, type, detail, 0);
     if (eq(type, "notice")) notice("%s", detail);
     if (tab != current_tab() || app.mode == COMMAND) return;
@@ -296,6 +329,7 @@ static void loaded(WebKitWebView *view, WebKitLoadEvent event, Tab *tab) {
         if (current_tab() == tab && app.mode != COMMAND && enabled("input.insert_mode.leave_on_load"))
             mode(NORMAL);
     }
+    if (event == WEBKIT_LOAD_COMMITTED) tab->manifest = FALSE;
     if (event == WEBKIT_LOAD_FINISHED) visit(tab);
     if (event == WEBKIT_LOAD_COMMITTED || event == WEBKIT_LOAD_FINISHED) {
         g_autofree char *url = g_strndup(uri(tab), strcspn(uri(tab), "?#"));
@@ -443,6 +477,7 @@ static gboolean permission(WebKitWebView *view, WebKitPermissionRequest *request
 static void free_tab(gpointer data) {
     Tab *t = data;
     g_queue_clear_full(&t->events, (GDestroyNotify)json_object_unref);
+    g_clear_pointer(&t->pwa, json_object_unref);
     g_free(t->load_error);
     g_free(t);
 }
@@ -463,6 +498,7 @@ void close_tab(Tab *tab) {
         new_tab("", NULL);
     }
     gtk_widget_destroy(GTK_WIDGET(tab->view));
+    refresh();
 }
 
 static void page_closed(WebKitWebView *view, Tab *tab) {
@@ -631,6 +667,7 @@ static gboolean take_focus(GtkWidget *widget, GdkEvent *event, Window *w) {
     (void)widget;
     (void)event;
     win = w;
+    if (app.mode == NORMAL) refresh();
     return FALSE;
 }
 
@@ -679,6 +716,9 @@ void new_window(void) {
     gtk_box_pack_start(GTK_BOX(box), app.book, TRUE, TRUE, 0);
     g_signal_connect_after(app.book, "switch-page", G_CALLBACK(switched), NULL);
     GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    app.install = button("Install app", "Install this web app", G_CALLBACK(pwa_prompt), NULL);
+    gtk_widget_set_no_show_all(app.install, TRUE);
+    gtk_container_add(GTK_CONTAINER(actions), app.install);
     GtkWidget *add = button("+", "New tab (Ctrl+T)", G_CALLBACK(blank), NULL);
     gtk_widget_set_name(add, "plus");
     gtk_container_add(GTK_CONTAINER(actions), add);
@@ -725,9 +765,10 @@ int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
     umask(0077);
     gboolean paused = FALSE, allow_eval = FALSE, restore = FALSE, version = FALSE;
-    g_autofree char *session_name = NULL;
+    g_autofree char *session_name = NULL, *app_id = NULL;
     GOptionEntry options[] = {
         {"version", 0, 0, G_OPTION_ARG_NONE, &version, "Print browser version", NULL},
+        {"app", 0, 0, G_OPTION_ARG_STRING, &app_id, "Launch an installed web app", "ID"},
         {"session", 0, 0, G_OPTION_ARG_STRING, &session_name, "Load a named session", "NAME"},
         {"private", 0, 0, G_OPTION_ARG_NONE, &browser.private_mode,
          "Use ephemeral site data and history", NULL},
@@ -748,6 +789,10 @@ int main(int argc, char **argv) {
         g_print("Haxbrowser %s\n", VERSION);
         return 0;
     }
+    if (app_id && (browser.private_mode || session_name || restore || argc != 1)) {
+        g_printerr("--app requires a persistent profile without session or URL arguments\n");
+        return 2;
+    }
     if (!browser.profile) browser.profile = g_strdup("default");
     g_autofree char *path = socket_path(browser.profile);
     if (!path) {
@@ -765,6 +810,14 @@ int main(int argc, char **argv) {
     }
     int fd = open(lock, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     if (fd < 0 || flock(fd, LOCK_EX | LOCK_NB)) {
+        if (app_id && fd >= 0 && errno == EWOULDBLOCK && !paused && !allow_eval) {
+            g_autoptr(JsonObject) args = json_object_new();
+            setstr(args, "app_id", app_id);
+            g_autoptr(JsonObject) response = profile_request(path, "pwa_launch", args);
+            if (!has(response, "error")) return 0;
+            g_printerr("%s\n", str(response, "error"));
+            return 1;
+        }
         g_printerr("Profile busy or unavailable. Use haxctl or another --profile.\n");
         return 1;
     }
@@ -802,7 +855,14 @@ int main(int argc, char **argv) {
     browser.paused = !paused;
     toggle_agent();
     control_start(path, paused, allow_eval);
-    if (session_name || restore || enabled("auto_save.session"))
+    if (app_id) {
+        g_autoptr(JsonObject) result = pwa_manage("pwa_launch", app_id);
+        if (has(result, "error")) {
+            g_printerr("%s\n", str(result, "error"));
+            g_unlink(path);
+            return 1;
+        }
+    } else if (session_name || restore || enabled("auto_save.session"))
         session("session-load", session_name ? session_name : "", TRUE);
     if (argc == 1 && !current_tab() && *setting("url.start_pages")) {
         g_auto(GStrv) pages = g_strsplit(setting("url.start_pages"), " ", -1);
