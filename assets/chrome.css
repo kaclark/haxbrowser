@@ -1,0 +1,24 @@
+#shell, #shell notebook, #shell notebook > header, #bar, #cmd {
+  background: #14181d; color: #dde5eb; border: 0; box-shadow: none;
+}
+#shell notebook > header { padding: 0 10px; min-height: 41px; }
+#shell notebook > header > tabs > tab {
+  padding: 0 11px; margin: 5px 2px; color: #9caab7;
+  border: 0; border-radius: 6px; box-shadow: none; min-height: 30px;
+  font: 13px sans-serif;
+}
+#shell notebook > header > tabs > tab:checked { color: #f4fafb; background: #2b343e; }
+#shell button {
+  background: transparent; color: #a9b8c7; box-shadow: none; border: 0;
+  text-shadow: none; padding: 0 5px; min-height: 21px; min-width: 16px; border-radius: 5px;
+}
+#shell notebook > header > tabs > tab:hover, #shell button:hover { background: #35414d; }
+#shell #agent { color: #71e8bf; font: bold 12px sans-serif; padding: 0 10px; margin: 6px; background: #1c3531; }
+#shell #agent.paused { color: #ffd39a; background: #463323; }
+#shell #plus { font-size: 20px; padding: 0 10px; margin: 6px; }
+#shell #bar, #shell #cmd { font: 13px monospace; min-height: 30px; padding: 0 10px; }
+#shell #bar { padding-left: 0; color: #b9c6cf; }
+#shell #mode { color: #0c2621; background: #71e8bf; padding: 0 12px; font-weight: bold; }
+#shell #mode.input { color: #0f1f36; background: #91bcff; }
+#shell #action { color: #71e8bf; }
+#shell #cmd { color: #e8edf1; caret-color: #71e8bf; border-radius: 0; }

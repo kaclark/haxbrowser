@@ -1,0 +1,7 @@
+<gresources>
+  <gresource prefix="/hax">
+    <file>home.html</file>
+    <file>page.js</file>
+    <file>chrome.css</file>
+  </gresource>
+</gresources>
