@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "browser.h"
+#include "platform.h"
 #include <glib/gstdio.h>
 #include <unistd.h>
 
@@ -86,100 +86,27 @@ static gboolean interrupted(Request *r) {
     return TRUE;
 }
 
-static cairo_status_t png_write(void *data, const unsigned char *bytes, unsigned int len) {
-    GByteArray *png = data;
-    if (png->len + len > 16 * 1024 * 1024) return CAIRO_STATUS_WRITE_ERROR;
-    g_byte_array_append(png, bytes, len);
-    return CAIRO_STATUS_SUCCESS;
-}
-
-static void captured(GObject *source, GAsyncResult *res, gpointer data) {
+static void captured(JsonObject *result, const char *error, gpointer data) {
     Request *r = data;
-    g_autoptr(GError) err = NULL;
-    cairo_surface_t *surface = webkit_web_view_get_snapshot_finish(WEBKIT_WEB_VIEW(source), res, &err);
     if (interrupted(r)) {
-        if (surface) cairo_surface_destroy(surface);
+        if (result) json_object_unref(result);
         return;
     }
-    if (!surface) return fail(r, err ? err->message : "No image");
-    g_autoptr(GByteArray) bytes = g_byte_array_new();
-    cairo_status_t status = cairo_surface_write_to_png_stream(surface, png_write, bytes);
-    cairo_surface_destroy(surface);
-    if (status != CAIRO_STATUS_SUCCESS) return fail(r, "Cannot encode PNG or image exceeds 16 MiB");
-    g_autofree char *base64 = g_base64_encode(bytes->data, bytes->len);
-    JsonObject *out = json_object_new();
-    setstr(out, "png", base64);
-    reply(r, out);
-}
-
-static void press(WebKitWebView *view, const char *name) {
-    GtkWidget *w = GTK_WIDGET(view);
-    GdkWindow *window = gtk_widget_get_window(w);
-    GdkDisplay *display = gtk_widget_get_display(w);
-    guint val = eq(name, "Enter") ? GDK_KEY_Return : gdk_keyval_from_name(name);
-    GdkKeymapKey *keys = NULL;
-    int n = 0;
-    gdk_keymap_get_entries_for_keyval(gdk_keymap_get_for_display(display), val, &keys, &n);
-    gtk_widget_grab_focus(w);
-    for (int i = 0; i < 2; i++) {
-        GdkEvent *e = gdk_event_new(i ? GDK_KEY_RELEASE : GDK_KEY_PRESS);
-        e->key.window = g_object_ref(window);
-        e->key.keyval = val;
-        e->key.time = GDK_CURRENT_TIME;
-        if (n) e->key.hardware_keycode = keys[0].keycode;
-        gdk_event_set_device(e, gdk_seat_get_keyboard(gdk_display_get_default_seat(display)));
-        gtk_widget_event(w, e);
-        gdk_event_free(e);
-    }
-    g_free(keys);
-}
-
-// Dispatch to WebKit directly. Coordinates cannot address the browser controls
-// or another application, and the user's system pointer stays in place.
-static gboolean pointer_event(WebKitWebView *view, JsonObject *args) {
-    GtkWidget *w = GTK_WIDGET(view);
-    int x = getint(args, "x", -1), y = getint(args, "y", -1);
-    if (!gtk_widget_get_mapped(w) || x < 0 || y < 0 || x >= gtk_widget_get_allocated_width(w) ||
-        y >= gtk_widget_get_allocated_height(w))
-        return FALSE;
-    GdkWindow *window = gtk_widget_get_window(w);
-    GdkSeat *seat = gdk_display_get_default_seat(gtk_widget_get_display(w));
-    GdkEventType types[] = {GDK_MOTION_NOTIFY, GDK_BUTTON_PRESS, GDK_BUTTON_RELEASE};
-    int count = eq(str(args, "action"), "click") ? 3 : 1;
-    for (int i = 0; i < count; i++) {
-        GdkEvent *e = gdk_event_new(types[i]);
-        e->any.window = g_object_ref(window);
-        if (i == 0) {
-            e->motion.x = x;
-            e->motion.y = y;
-        } else {
-            e->button.x = x;
-            e->button.y = y;
-            e->button.button = 1;
-            if (i == 2) e->button.state = GDK_BUTTON1_MASK;
-        }
-        gdk_event_set_device(e, gdk_seat_get_pointer(seat));
-        gtk_widget_event(w, e);
-        gdk_event_free(e);
-    }
-    return TRUE;
+    if (!result) return fail(r, error ? error : "No image");
+    reply(r, result);
 }
 
 static gboolean run_page(gpointer data);
 
-static void evaluated(GObject *source, GAsyncResult *res, gpointer data) {
+static void evaluated(JsonObject *value, const char *error, gpointer data) {
     Request *r = data;
     const char *method = str(r->call, "method");
-    g_autoptr(GError) err = NULL;
-    g_autoptr(JSCValue) value =
-        webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(source), res, &err);
+    g_autoptr(JsonObject) result = value;
     if (interrupted(r)) return;
-    g_autofree char *json = value ? jsc_value_to_json(value, 0) : NULL;
-    g_autoptr(JsonObject) result = json ? parse_object(json) : NULL;
     if (eq(method, "wait")) {
         // WebKit can acknowledge a click before it starts the resulting load.
         // Require two matching observations in the same complete document.
-        gboolean loading = webkit_web_view_is_loading(WEBKIT_WEB_VIEW(source));
+        gboolean loading = view_loading(current_tab());
         const char *doc = str(result, "document");
         if (loading || (result && (!*doc || g_strcmp0(doc, r->ready_document)))) {
             g_free(r->ready_document);
@@ -189,13 +116,13 @@ static void evaluated(GObject *source, GAsyncResult *res, gpointer data) {
         }
         if (result) json_object_remove_member(result, "document");
     }
-    if (!result) return fail(r, err ? err->message : "Page unavailable. Wait for loading and retry.");
+    if (!result) return fail(r, error ? error : "Page unavailable. Wait for loading and retry.");
     if (eq(method, "click") && has(result, "launchApp")) {
         if (!current_tab()->app_menu || !eq(uri(current_tab()), "about:blank"))
             return fail(r, "Web app menu closed");
         return reply(r, pwa_manage("pwa_launch", str(result, "launchApp")));
     }
-    if (eq(method, "press")) press(WEBKIT_WEB_VIEW(source), str(obj(r->call, "params"), "key"));
+    if (eq(method, "press")) view_press(current_tab(), str(obj(r->call, "params"), "key"));
     if (eq(method, "wait")) setobj(result, "tab", tab_info(current_tab()));
     reply(r, json_object_ref(result));
 }
@@ -203,7 +130,6 @@ static void evaluated(GObject *source, GAsyncResult *res, gpointer data) {
 static gboolean run_page(gpointer data) {
     Request *r = data;
     if (interrupted(r)) return G_SOURCE_REMOVE;
-    WebKitWebView *view = current_tab()->view;
     const char *method = str(r->call, "method");
     JsonObject *params = obj(r->call, "params");
     if (eq(method, "wait")) {
@@ -211,7 +137,7 @@ static gboolean run_page(gpointer data) {
             fail(r, "Wait timed out");
             return G_SOURCE_REMOVE;
         }
-        if (webkit_web_view_is_loading(view)) {
+        if (view_loading(current_tab())) {
             g_clear_pointer(&r->ready_document, g_free);
             g_timeout_add(50, run_page, r);
             return G_SOURCE_REMOVE;
@@ -227,8 +153,7 @@ static gboolean run_page(gpointer data) {
     g_autofree char *script =
         eval ? g_strdup_printf("({value:(%s\n) ?? null})", str(params, "expression"))
              : g_strdup_printf("hax('%s',%s)", method, args);
-    webkit_web_view_evaluate_javascript(view, script, -1, eval ? NULL : WORLD, NULL, r->cancel,
-                                        evaluated, r);
+    view_evaluate(current_tab(), script, eval, r->cancel, evaluated, r);
     return G_SOURCE_REMOVE;
 }
 
@@ -328,21 +253,19 @@ static void dispatch(Request *r) {
         return reply(r, out);
     }
     if (eq(method, "pointer")) {
-        if (!pointer_event(tab->view, args)) return fail(r, "Point outside visible web viewport");
+        if (!view_pointer(tab, args)) return fail(r, "Point outside visible web viewport");
     } else if (eq(method, "stop"))
-        webkit_web_view_stop_loading(tab->view);
+        view_stop(tab);
     else if (eq(method, "zoom"))
-        webkit_web_view_set_zoom_level(tab->view, getint(args, "percent", 100) / 100.);
+        view_zoom(tab, getint(args, "percent", 100) / 100.);
     else if (eq(method, "navigate"))
         load_url(tab, url);
     else if (eq(method, "reload"))
-        webkit_web_view_reload(tab->view);
+        view_reload(tab);
     else if (eq(method, "back")) {
-        if (!webkit_web_view_can_go_back(tab->view)) return fail(r, "No previous page");
-        webkit_web_view_go_back(tab->view);
+        if (!view_back(tab)) return fail(r, "No previous page");
     } else if (eq(method, "forward")) {
-        if (!webkit_web_view_can_go_forward(tab->view)) return fail(r, "No next page");
-        webkit_web_view_go_forward(tab->view);
+        if (!view_forward(tab)) return fail(r, "No next page");
     } else if (!eq(method, "focus") && !eq(method, "new_tab")) {
         active = r;
         r->tab = tab->id;
@@ -350,8 +273,7 @@ static void dispatch(Request *r) {
         if (eq(method, "pwa_info") || eq(method, "pwa_install"))
             pwa_query(tab, eq(method, "pwa_install"), r->cancel, manifest_ready, r);
         else if (eq(method, "screenshot"))
-            webkit_web_view_get_snapshot(tab->view, WEBKIT_SNAPSHOT_REGION_VISIBLE,
-                                         WEBKIT_SNAPSHOT_OPTIONS_NONE, r->cancel, captured, r);
+            view_capture(tab, r->cancel, captured, r);
         else
             run_page(r);
         return;
@@ -387,9 +309,16 @@ static gboolean incoming(GSocketService *listener, GSocketConnection *connection
     (void)listener;
     (void)source;
     (void)data;
+#ifdef __APPLE__
+    uid_t uid;
+    gid_t gid;
+    int fd = g_socket_get_fd(g_socket_connection_get_socket(connection));
+    if (getpeereid(fd, &uid, &gid) || uid != getuid() || clients >= 32) return TRUE;
+#else
     g_autoptr(GCredentials) peer =
         g_socket_get_credentials(g_socket_connection_get_socket(connection), NULL);
     if (!peer || g_credentials_get_unix_user(peer, NULL) != getuid() || clients >= 32) return TRUE;
+#endif
     Request *r = g_new0(Request, 1);
     clients++;
     r->connection = g_object_ref(connection);

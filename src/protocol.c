@@ -2,6 +2,7 @@
 #define _DEFAULT_SOURCE
 #include "protocol.h"
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 JsonObject *parse_object(const char *text) {
@@ -26,17 +27,24 @@ char *socket_path(const char *profile) {
             strlen(profile))
         return NULL;
     // Stdio hosts often filter XDG_RUNTIME_DIR from child environments.
-    g_autofree char *standard = g_strdup_printf("/run/user/%u", (unsigned)getuid());
     const char *runtime = g_getenv("XDG_RUNTIME_DIR");
+#ifdef __APPLE__
+    // Darwin's per-user temporary path can exceed sun_path for long profiles.
+    g_autofree char *dir = runtime && *runtime
+        ? g_build_filename(runtime, "haxbrowser", NULL)
+        : g_strdup_printf("/tmp/haxbrowser-%u", (unsigned)getuid());
+#else
+    g_autofree char *standard = g_strdup_printf("/run/user/%u", (unsigned)getuid());
     if (!runtime || !*runtime)
         runtime = g_file_test(standard, G_FILE_TEST_IS_DIR) ? standard : g_get_user_runtime_dir();
     g_autofree char *dir = g_build_filename(runtime, "haxbrowser", NULL);
+#endif
     struct stat st;
     if (g_mkdir_with_parents(dir, 0700) || lstat(dir, &st) || !S_ISDIR(st.st_mode) ||
         st.st_uid != getuid() || (st.st_mode & 0077))
         return NULL;
     char *path = g_strdup_printf("%s/%s.sock", dir, profile);
-    if (strlen(path) >= 108) g_clear_pointer(&path, g_free);
+    if (strlen(path) >= sizeof(((struct sockaddr_un *)0)->sun_path)) g_clear_pointer(&path, g_free);
     return path;
 }
 

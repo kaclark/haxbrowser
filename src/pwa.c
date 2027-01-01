@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "browser.h"
+#include "platform.h"
 #include <errno.h>
 #include <glib/gstdio.h>
 
@@ -48,23 +48,18 @@ static char *identity(JsonObject *info) {
     return g_compute_checksum_for_string(G_CHECKSUM_SHA256, key, -1);
 }
 
-static gboolean valid_id(const char *id) {
+gboolean pwa_valid_id(const char *id) {
     return strlen(id) == 64 && strspn(id, "0123456789abcdef") == 64;
 }
 
-static char *record_path(const char *id, const char *ext) {
-    g_assert(valid_id(id));
+char *pwa_record_path(const char *id, const char *ext) {
+    g_assert(pwa_valid_id(id));
     return g_strdup_printf("%s/webapps/%s.%s", browser.dir, id, ext);
 }
 
-static char *launcher_path(const char *id) {
-    g_assert(valid_id(id));
-    return g_strdup_printf("%s/applications/haxbrowser-%s.desktop", g_get_user_data_dir(), id);
-}
-
 static JsonObject *lookup(const char *id) {
-    if (!valid_id(id)) return NULL;
-    g_autofree char *path = record_path(id, "json");
+    if (!pwa_valid_id(id)) return NULL;
+    g_autofree char *path = pwa_record_path(id, "json");
     g_autofree char *data = NULL;
     if (!g_file_get_contents(path, &data, NULL, NULL)) return NULL;
     g_autoptr(JsonObject) info = parse_object(data);
@@ -143,7 +138,7 @@ static JsonArray *installed(void) {
         if (has(info, "keyword")) continue;
         choose_keyword(info, used);
         g_hash_table_add(used, (gpointer)str(info, "keyword"));
-        g_autofree char *path = record_path(str(info, "app_id"), "json");
+        g_autofree char *path = pwa_record_path(str(info, "app_id"), "json");
         g_autofree char *data = encode(info);
         if (!g_file_set_contents(path, data, -1, NULL))
             notice("Could not save keyword for %s", str(info, "name"));
@@ -178,7 +173,7 @@ static JsonObject *resolve(const char *query, gboolean removing) {
     JsonObject *match = NULL;
     gboolean ambiguous = FALSE;
     gboolean legacy = strlen(key) >= 8;
-    gboolean full_id = valid_id(key);
+    gboolean full_id = pwa_valid_id(key);
     for (guint i = 0; i < json_array_get_length(items); i++) {
         JsonObject *item = json_array_get_object_element(items, i);
         const char *word = str(item, "keyword"), *id = str(item, "app_id");
@@ -195,28 +190,12 @@ static JsonObject *resolve(const char *query, gboolean removing) {
     return match ? json_object_ref(match) : failure("Unknown web app. See :apps for keywords");
 }
 
-void pwa_query(Tab *tab, gboolean with_icon, GCancellable *cancel, GAsyncReadyCallback callback,
-               gpointer data) {
-    g_autofree char *body = resource("/hax/pwa.js");
-    GVariantDict options;
-    g_variant_dict_init(&options, NULL);
-    g_variant_dict_insert(&options, "withIcon", "i", with_icon);
-    g_autoptr(GVariant) args = g_variant_ref_sink(g_variant_dict_end(&options));
-    webkit_web_view_call_async_javascript_function(tab->view, body, -1, args, WORLD, NULL, cancel,
-                                                   callback, data);
-}
-
-JsonObject *pwa_finish(GObject *source, GAsyncResult *res) {
-    g_autoptr(GError) err = NULL;
-    g_autoptr(JSCValue) value =
-        webkit_web_view_call_async_javascript_function_finish(WEBKIT_WEB_VIEW(source), res, &err);
-    if (!value) return failure(err ? err->message : "Cannot inspect web app");
-    g_autofree char *json = jsc_value_to_json(value, 0);
-    g_autoptr(JsonObject) info = json ? parse_object(json) : NULL;
+JsonObject *pwa_validate(JsonObject *result, gboolean same_view) {
+    g_autoptr(JsonObject) info = result;
     if (!info) return failure("Invalid manifest response");
     if (has(info, "error")) return g_steal_pointer(&info);
     Tab *tab = current_tab();
-    if (!tab || tab->view != WEBKIT_WEB_VIEW(source) || !eq(str(info, "page"), uri(tab)))
+    if (!tab || !same_view || !eq(str(info, "page"), uri(tab)))
         return failure("Page changed while reading manifest");
     g_autoptr(GUri) page = app_url(uri(tab));
     g_autoptr(GUri) start = app_url(str(info, "start_url"));
@@ -228,34 +207,13 @@ JsonObject *pwa_finish(GObject *source, GAsyncResult *res) {
     return g_steal_pointer(&info);
 }
 
-static char *desktop_entry(JsonObject *info, const char *icon) {
-    // Exec has its own quoting rules. GKeyFile handles the additional key-file escaping.
-    g_autoptr(GString) command = g_string_new("\"");
-    for (const char *p = browser.executable; *p; p++) {
-        if (strchr("\"\\$`", *p)) g_string_append_c(command, '\\');
-        if (*p == '%') g_string_append_c(command, '%');
-        g_string_append_c(command, *p);
-    }
-    g_string_append_printf(command, "\" --profile %s --app %s", browser.profile, str(info, "app_id"));
-    g_autoptr(GKeyFile) entry = g_key_file_new();
-    g_key_file_set_string(entry, "Desktop Entry", "Type", "Application");
-    g_key_file_set_string(entry, "Desktop Entry", "Name", str(info, "name"));
-    g_key_file_set_string(entry, "Desktop Entry", "Comment", str(info, "scope"));
-    g_key_file_set_string(entry, "Desktop Entry", "Exec", command->str);
-    g_key_file_set_string(entry, "Desktop Entry", "Icon", icon);
-    g_key_file_set_string(entry, "Desktop Entry", "Categories", "Network;");
-    return g_key_file_to_data(entry, NULL, NULL);
-}
-
 JsonObject *pwa_install(JsonObject *info) {
     if (browser.private_mode || !browser.executable) return failure("Web app installation unavailable");
     const char *id = str(info, "app_id");
-    g_autofree char *record = record_path(id, "json");
-    g_autofree char *icon = record_path(id, "png");
-    g_autofree char *launcher = launcher_path(id);
+    g_autofree char *record = pwa_record_path(id, "json");
+    g_autofree char *icon = pwa_record_path(id, "png");
     g_autofree char *dir = g_path_get_dirname(record);
-    g_autofree char *apps = g_path_get_dirname(launcher);
-    if (g_mkdir_with_parents(dir, 0700) || g_mkdir_with_parents(apps, 0700))
+    if (g_mkdir_with_parents(dir, 0700))
         return failure("Cannot create web app directories");
     gsize size;
     g_autofree guchar *png = g_base64_decode(str(info, "icon"), &size);
@@ -269,8 +227,7 @@ JsonObject *pwa_install(JsonObject *info) {
     if (!g_file_set_contents(record, data, -1, &err)) return failure(err->message);
     gboolean saved =
         png && size && size <= 512 * 1024 && g_file_set_contents(icon, (char *)png, size, NULL);
-    g_autofree char *entry = desktop_entry(info, saved ? icon : "web-browser");
-    if (!g_file_set_contents(launcher, entry, -1, &err)) {
+    if (!launcher_save(info, saved ? icon : NULL, &err)) {
         if (old)
             g_file_set_contents(record, old, -1, NULL);
         else {
@@ -299,54 +256,16 @@ JsonObject *pwa_manage(const char *method, const char *query) {
     g_autoptr(JsonObject) info = resolve(query, removing);
     if (has(info, "error")) return g_steal_pointer(&info);
     const char *id = str(info, "app_id");
-    g_autofree char *icon = record_path(id, "png");
+    g_autofree char *icon = pwa_record_path(id, "png");
     if (removing) {
-        g_autofree char *launcher = launcher_path(id);
-        g_autofree char *record = record_path(id, "json");
-        if (!remove_file(launcher) || !remove_file(icon) || !remove_file(record))
+        g_autofree char *record = pwa_record_path(id, "json");
+        if (!launcher_remove(info) || !remove_file(icon) || !remove_file(record))
             return failure("Cannot remove web app files");
         setbool(info, "installed", FALSE);
         notice("Removed %s · site data retained", str(info, "name"));
         return g_steal_pointer(&info);
     }
-    if (current_tab()) new_window();
-    Tab *tab = new_tab(str(info, "start_url"), NULL);
-    tab->pwa = g_steal_pointer(&info);
-    if (g_file_test(icon, G_FILE_TEST_IS_REGULAR))
-        gtk_window_set_icon_from_file(GTK_WINDOW(app.window), icon, NULL);
-    refresh();
-    gtk_window_present(GTK_WINDOW(app.window));
-    return tab_info(tab);
-}
-
-static void install_ready(GObject *source, GAsyncResult *res, gpointer prompt_user) {
-    g_autoptr(JsonObject) info = pwa_finish(source, res);
-    if (has(info, "error")) return notice("%s", str(info, "error"));
-    if (prompt_user) {
-        gboolean update = json_object_get_boolean_member(info, "installed");
-        GtkWidget *dialog = gtk_message_dialog_new(GTK_WINDOW(app.window), GTK_DIALOG_MODAL,
-                                                   GTK_MESSAGE_QUESTION, GTK_BUTTONS_CANCEL, "%s %s?",
-                                                   update ? "Update" : "Install", str(info, "name"));
-        gtk_message_dialog_format_secondary_text(
-            GTK_MESSAGE_DIALOG(dialog),
-            "%s\n\nAdds a desktop launcher and shares sign-ins and agent control with profile %s.",
-            str(info, "start_url"), browser.profile);
-        gtk_dialog_add_button(GTK_DIALOG(dialog), update ? "Update and open" : "Install and open",
-                              GTK_RESPONSE_ACCEPT);
-        browser.dialog = TRUE;
-        int result = gtk_dialog_run(GTK_DIALOG(dialog));
-        browser.dialog = FALSE;
-        gtk_widget_destroy(dialog);
-        if (result != GTK_RESPONSE_ACCEPT) return;
-        if (!current_tab() || current_tab()->view != WEBKIT_WEB_VIEW(source))
-            return notice("Page changed while installing");
-    }
-    g_autoptr(JsonObject) result = pwa_install(info);
-    if (has(result, "error")) return notice("%s", str(result, "error"));
-    if (prompt_user) {
-        g_autoptr(JsonObject) launched = pwa_manage("pwa_launch", str(info, "app_id"));
-        if (has(launched, "error")) notice("%s", str(launched, "error"));
-    }
+    return tab_info(launcher_open(info, icon));
 }
 
 void pwa_prompt(void) {
@@ -367,19 +286,6 @@ void pwa_complete(const char *query) {
             suggest(word, detail);
         }
     }
-}
-
-static char *app_logo(const char *id, const char *name) {
-    g_autofree char *path = record_path(id, "png");
-    g_autoptr(GdkPixbuf) image = gdk_pixbuf_new_from_file_at_scale(path, 144, 144, TRUE, NULL);
-    g_autofree char *png = NULL;
-    gsize size;
-    if (image && gdk_pixbuf_save_to_buffer(image, &png, &size, "png", NULL, NULL)) {
-        g_autofree char *data = g_base64_encode((const guchar *)png, size);
-        return g_strdup_printf("<img class=logo alt=\"\" src=\"data:image/png;base64,%s\">", data);
-    }
-    g_autofree char *initial = g_utf8_substring(name, 0, 1);
-    return g_markup_printf_escaped("<span class=logo aria-hidden=true>%s</span>", initial);
 }
 
 static void show_apps(void) {

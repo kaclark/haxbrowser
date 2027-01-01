@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+a.hax-autolink {
+  color: color-mix(in srgb, currentColor 36%, #5585ff) !important;
+  text-decoration: underline !important;
+  text-underline-offset: 0.15em !important;
+  overflow-wrap: anywhere;
+}
+a.hax-autolink:is(:hover, :focus-visible) {
+  text-decoration-thickness: 2px !important;
+}

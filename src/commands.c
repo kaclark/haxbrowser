@@ -7,17 +7,11 @@
 static const char *modes[] = {"normal", "insert", "command", "hint", "caret", "passthrough", "register"};
 static char **help;
 static GQueue history;
-static GHashTable *macros;
-static GString *recording;
-static char *reg;
-static guint depth;
 static char *killed;
-static void execute(const char *line, int count);
 
 void commands_init(void) {
     g_autofree char *text = resource("/hax/commands.tsv");
     help = g_strsplit(text, "\n", -1);
-    macros = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 }
 
 static const char *entry_text(void) {
@@ -382,34 +376,15 @@ void command(const char *line) {
 }
 void run_command(const char *line, int count) {
     if (!win || browser.quitting) return;
-    if (depth >= 16) {
-        notice("Recursive command stopped");
-        return;
-    }
     if (*line == ':') line++;
-    if (*line == '/' || *line == '?') {
+    if (*line == '/' || *line == '?')
         find_text(line);
-        return;
-    }
-    if (!*line) return;
-    g_autofree char *copy = g_strdup(line);
-    if (!depth && !g_str_has_prefix(line, "macro-") && !g_str_has_prefix(line, "cmd-repeat") &&
-        !g_str_has_prefix(line, "cmd-set-text") && app.mode == NORMAL) {
-        if (recording) g_string_append_printf(recording, "%s%s", recording->len ? " ;; " : "", line);
-        g_free(app.last);
-        app.last = g_strdup(copy);
-    }
-    depth++;
-    if (g_str_has_prefix(copy, "bind ") || g_str_has_prefix(copy, "jseval ") ||
-        g_str_has_prefix(copy, "spawn ") || g_str_has_prefix(copy, "open ") ||
-        g_str_has_prefix(copy, "set aliases."))
-        execute(copy, count);
-    else {
-        g_auto(GStrv) parts = g_strsplit(copy, ";;", -1);
-        for (int i = 0; parts[i] && win && !browser.quitting; i++)
-            execute(g_strstrip(parts[i]), count);
-    }
-    depth--;
+    else
+        dispatch_command(line, count, app.mode == NORMAL);
+}
+void remember_action(const char *line) {
+    g_free(app.last);
+    app.last = g_strdup(line);
 }
 
 static void cycle(int delta) {
@@ -550,47 +525,16 @@ static void help_page(const char *arg) {
         if (*help[i] && strstr(help[i], arg)) g_string_append_printf(lines, ":%s\n", help[i]);
     show_text("Commands", lines->str);
 }
-static void register_action(const char *cmd, const char *arg, int count) {
-    if (eq(cmd, "macro-record") && recording) {
-        g_hash_table_replace(macros, reg, g_string_free(recording, FALSE));
-        recording = NULL;
-        reg = NULL;
-        notice("Macro saved");
-        return;
-    }
-    if (!*arg) {
-        mode(REGISTER);
-        g_free(app.reg_action);
-        app.reg_action = g_strdup(cmd);
-        notice("Choose register");
-        return;
-    }
-    if (eq(cmd, "macro-record")) {
-        reg = g_strdup(arg);
-        recording = g_string_new(NULL);
-        notice("Recording %s · q to stop", arg);
-    } else if (eq(cmd, "macro-run")) {
-        const char *body = g_hash_table_lookup(macros, arg);
-        if (!body) {
-            notice("Empty macro");
-            return;
-        }
-        for (int i = 0; i < MAX(1, count) && win && !browser.quitting; i++)
-            command(body);
-    } else
-        page(eq(cmd, "set-mark") ? "mark" : "jump", arg, 1);
+void choose_register(const char *cmd) {
+    mode(REGISTER);
+    g_free(app.reg_action);
+    app.reg_action = g_strdup(cmd);
 }
-static void execute(const char *line, int count) {
-    if (!*line || !current_tab()) return;
+
+void execute_action(const char *line, int count) {
     g_auto(GStrv) pair = g_strsplit(line, " ", 2);
     const char *cmd = pair[0];
     const char *raw = pair[1] ? pair[1] : "";
-    const char *replacement = alias(cmd);
-    if (*replacement) {
-        g_autofree char *resolved = g_strconcat(replacement, *raw ? " " : "", raw, NULL);
-        run_command(resolved, count);
-        return;
-    }
     if (eq(cmd, "bind") || eq(cmd, "unbind") || eq(cmd, "jseval") || eq(cmd, "spawn")) {
         if (eq(cmd, "jseval"))
             webkit_web_view_evaluate_javascript(current_tab()->view, raw, -1, NULL, NULL, NULL, js_done,
@@ -761,14 +705,19 @@ static void execute(const char *line, int count) {
         else if (eq(args, "normal"))
             exit_mode();
         else if (eq(args, "set_mark") || eq(args, "jump_mark"))
-            register_action(args[0] == 's' ? "set-mark" : "jump-mark", "", 1);
+            choose_register(args[0] == 's' ? "set-mark" : "jump-mark");
         else
             notice("Unsupported mode");
     } else if (eq(cmd, "mode-leave"))
         exit_mode();
-    else if (eq(cmd, "set-mark") || eq(cmd, "jump-mark") || g_str_has_prefix(cmd, "macro-"))
-        register_action(cmd, args, count);
-    else if (g_str_has_prefix(cmd, "move-") || g_str_has_prefix(cmd, "selection-")) {
+    else if (eq(cmd, "set-mark") || eq(cmd, "jump-mark")) {
+        if (*args)
+            page(eq(cmd, "set-mark") ? "mark" : "jump", args, 1);
+        else {
+            choose_register(cmd);
+            notice("Choose register");
+        }
+    } else if (g_str_has_prefix(cmd, "move-") || g_str_has_prefix(cmd, "selection-")) {
         g_autofree char *action = g_strconcat(cmd, *args ? " " : "", args, NULL);
         page("caret", action, times);
     } else if (g_str_has_prefix(cmd, "scroll")) {

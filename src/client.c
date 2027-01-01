@@ -97,7 +97,7 @@ static void handle_line(const char *line) {
 int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
     gboolean mcp = g_str_has_suffix(argv[0], "haxmcp");
-    const char *profile = "default";
+    const char *profile = HAX_DEFAULT_PROFILE;
     int i = 1;
     while (i < argc && g_str_has_prefix(argv[i], "--")) {
         if (eq(argv[i], "--profile") && i+1 < argc) profile = argv[++i];

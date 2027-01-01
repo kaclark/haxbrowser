@@ -4,6 +4,13 @@
 #include <gio/gunixsocketaddress.h>
 #include <json-glib/json-glib.h>
 
+// The default browser and both agent clients must choose the same socket.
+#ifdef __APPLE__
+#define HAX_DEFAULT_PROFILE "quartz"
+#else
+#define HAX_DEFAULT_PROFILE "default"
+#endif
+
 #define REQUEST_LIMIT (128 * 1024)
 #define RESPONSE_LIMIT (24 * 1024 * 1024)
 #define VERSION "0.3.0"

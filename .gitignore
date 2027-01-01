@@ -1,5 +1,7 @@
 /build/
 /haxbrowser
+/haxbrowser-cocoa
 /haxctl
 /haxmcp
 __pycache__/
+/hax-launch

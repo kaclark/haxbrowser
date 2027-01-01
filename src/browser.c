@@ -9,17 +9,10 @@
 #include <sys/file.h>
 #include <unistd.h>
 
-Browser browser;
 Window *win;
 static void blank(void) {
     new_tab("", NULL);
 }
-char *resource(const char *path) {
-    g_autoptr(GBytes) bytes = g_resources_lookup_data(path, G_RESOURCE_LOOKUP_FLAGS_NONE, NULL);
-    g_assert(bytes);
-    return g_strndup(g_bytes_get_data(bytes, NULL), g_bytes_get_size(bytes));
-}
-
 GtkNotebook *book(void) {
     return GTK_NOTEBOOK(app.book);
 }
@@ -48,12 +41,6 @@ Tab *find_tab(int id) {
 const char *uri(Tab *t) {
     const char *url = webkit_web_view_get_uri(t->view);
     return url ? url : "";
-}
-
-gboolean web_url(const char *url) {
-    g_autoptr(GUri) u = g_uri_parse(url, G_URI_FLAGS_NONE, NULL);
-    return u && g_uri_get_host(u) && *g_uri_get_host(u) && !g_uri_get_userinfo(u) &&
-           (eq(g_uri_get_scheme(u), "http") || eq(g_uri_get_scheme(u), "https"));
 }
 
 JsonObject *tab_info(Tab *t) {
@@ -99,18 +86,6 @@ JsonObject *list_tabs(void) {
     setarr(o, "tabs", tabs);
     setstr(o, "profile", browser.profile);
     return o;
-}
-
-static void record(Tab *tab, const char *type, const char *detail, int status) {
-    JsonObject *item = json_object_new();
-    setint(item, "seq", ++tab->seq);
-    setint(item, "time", g_get_real_time() / 1000);
-    setstr(item, "type", type);
-    g_autofree char *shortened = g_utf8_substring(detail, 0, MIN(1000, g_utf8_strlen(detail, -1)));
-    setstr(item, "detail", shortened);
-    if (status) setint(item, "status", status);
-    g_queue_push_tail(&tab->events, item);
-    if (tab->events.length > 150) json_object_unref(g_queue_pop_head(&tab->events));
 }
 
 static void response(WebKitWebResource *res, GParamSpec *spec, gpointer data) {
@@ -520,7 +495,7 @@ static GtkWidget *button(const char *label, const char *tip, GCallback callback,
     return w;
 }
 
-Tab *new_tab(const char *url, WebKitWebView *related) {
+Tab *new_tab(const char *url, void *related) {
     Tab *tab = g_new0(Tab, 1);
     tab->id = ++browser.last_id;
     g_autoptr(WebKitUserContentManager) manager = webkit_user_content_manager_new();
@@ -557,6 +532,9 @@ Tab *new_tab(const char *url, WebKitWebView *related) {
                 : eq(position, "first") ? 0
                                         : -1;
     gtk_notebook_insert_page(book(), w, box, index);
+#ifdef __APPLE__
+    if (!gtk_widget_get_visible(app.window)) gtk_widget_show(app.window);
+#endif
     tab_update(tab);
     gtk_notebook_set_tab_reorderable(book(), w, TRUE);
     g_signal_connect(w, "notify::favicon", G_CALLBACK(changed), tab);
@@ -762,12 +740,21 @@ void new_window(void) {
     gtk_button_set_label(GTK_BUTTON(app.agent),
                          browser.paused ? "Ⅱ  Paused   ·   Resume  F8" : "●  Agent on   ·   Pause  F8");
     if (browser.paused) gtk_style_context_add_class(gtk_widget_get_style_context(app.agent), "paused");
+#ifdef __APPLE__
+    // Quartz may draw synchronously. Map the window after the first tab has a size.
+    gtk_widget_show_all(box);
+#else
     gtk_widget_show_all(app.window);
+#endif
     mode(NORMAL);
 }
 
 int main(int argc, char **argv) {
+#ifdef __APPLE__
+    browser.executable = g_find_program_in_path(argv[0]);
+#else
     browser.executable = g_file_read_link("/proc/self/exe", NULL);
+#endif
     signal(SIGPIPE, SIG_IGN);
     umask(0077);
     gboolean paused = FALSE, allow_eval = FALSE, restore = FALSE, version = FALSE;
@@ -783,7 +770,7 @@ int main(int argc, char **argv) {
         {"paused", 0, 0, G_OPTION_ARG_NONE, &paused, "Initially deny all external actions", NULL},
         {"allow-eval", 0, 0, G_OPTION_ARG_NONE, &allow_eval,
          "Allow trusted clients to execute page JavaScript", NULL},
-        {NULL}};
+        {0}};
     g_autoptr(GOptionContext) parser = g_option_context_new("[URL ...]");
     g_option_context_add_main_entries(parser, options, NULL);
     g_autoptr(GError) err = NULL;
@@ -792,14 +779,18 @@ int main(int argc, char **argv) {
         return 2;
     }
     if (version) {
+#ifdef __APPLE__
+        g_print("Haxbrowser %s (GTK Quartz)\n", VERSION);
+#else
         g_print("Haxbrowser %s\n", VERSION);
+#endif
         return 0;
     }
     if (app_id && (browser.private_mode || session_name || restore || argc != 1)) {
         g_printerr("--app requires a persistent profile without session or URL arguments\n");
         return 2;
     }
-    if (!browser.profile) browser.profile = g_strdup("default");
+    if (!browser.profile) browser.profile = g_strdup(HAX_DEFAULT_PROFILE);
     g_autofree char *path = socket_path(browser.profile);
     if (!path) {
         g_printerr("Invalid profile name or private runtime directory\n");

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#ifdef HAX_GTK
 #include "browser.h"
+#else
+#include "platform.h"
+#endif
 #include <glib/gstdio.h>
 
 static GHashTable *defaults, *stored, *overrides;
@@ -33,6 +37,7 @@ static const Style styles[] = {
 #undef TAB
 #undef PALETTE
 
+#ifdef HAX_GTK
 static void theme(void) {
     static GtkCssProvider *base, *user;
     if (!base) {
@@ -57,6 +62,7 @@ static void theme(void) {
     if (!gtk_css_provider_load_from_data(user, css->str, -1, &err)) notice("Theme: %s", err->message);
 }
 
+#endif
 static const char *fallbacks[][2] = {{"url.default_page", "about:blank"},
                                      {"url.start_pages", ""},
                                      {"url.auto_search", "naive"},
@@ -325,6 +331,7 @@ char *search_url(const char *input) {
     return g_strjoinv(q, pieces);
 }
 
+#ifdef HAX_GTK
 void settings_window(Window *window) {
     const char *pos = setting("tabs.position");
     gtk_notebook_set_tab_pos(GTK_NOTEBOOK(window->book), eq(pos, "left")     ? GTK_POS_LEFT
@@ -401,6 +408,7 @@ void settings_context(void) {
     }
 }
 
+#endif
 void settings_complete(const char *name) {
     g_autoptr(GList) keys = g_list_sort(g_hash_table_get_keys(defaults), (GCompareFunc)g_strcmp0);
     for (GList *it = keys; it; it = it->next) {
@@ -409,7 +417,8 @@ void settings_complete(const char *name) {
     }
 }
 
-static void apply_all(void) {
+#ifdef HAX_GTK
+void apply_all(void) {
     settings_context();
     for (GList *it = browser.windows; it; it = it->next) {
         Window *w = it->data;
@@ -424,6 +433,7 @@ static void apply_all(void) {
     extensions_reload();
 }
 
+#endif
 static void dump_settings(gboolean python, gboolean all) {
     g_autoptr(GString) text = g_string_new(python ? "config.load_autoconfig()\n" : "");
     GHashTable *layers[] = {defaults, stored, overrides};
@@ -556,9 +566,10 @@ gboolean configure(const char *cmd, const char *args) {
     if (!temp) persist();
     if (!binding_cmd) {
         if (eq(name, "zoom.default"))
-            webkit_web_view_set_zoom_level(current_tab()->view,
-                                           CLAMP(atoi(setting(name)), 25, 500) / 100.);
+            view_zoom(current_tab(), CLAMP(atoi(setting(name)), 25, 500) / 100.);
+#ifdef HAX_GTK
         if (eq(name, "content.mute")) webkit_web_view_set_is_muted(current_tab()->view, enabled(name));
+#endif
         apply_all();
     }
     notice("%s = %s", key, setting(key));

@@ -1,12 +1,59 @@
 # Haxbrowser
 
-A Linux browser for an agent and a person sharing one visible session. The GTK window, keyboard commands, socket server, CLI and MCP server are written in C. WebKitGTK renders pages. A small script in an isolated WebKit world handles DOM inspection, form actions and hint overlays.
+A Linux and macOS browser for an agent and a person sharing one visible session. GTK and WebKitGTK are the default on Linux and macOS. The Mac build uses GTK’s Quartz display backend. An optional AppKit and WKWebView build shares the C controller, CLI and MCP server. A small script in an isolated WebKit world handles DOM inspection, form actions and hint overlays.
 
 This C port of [qutebrowser](https://github.com/qutebrowser/qutebrowser) uses its modal key map and command vocabulary. It includes multiple windows, completion, configurable bindings, named sessions, private browsing, installable Progressive Web Apps, history, bookmarks, downloads, filtering and scripts. See the [compatibility guide](docs/PORT.md) for differences in settings, command flags, extensions and engine behavior.
 
 ![Haxbrowser showing the pause button and last agent action](docs/browser.png)
 
-## Run locally
+## Run on macOS
+
+### Default Quartz build
+
+On macOS 14 or newer, use the Xcode command line tools, GTK 3 with Quartz support and a Quartz-enabled WebKitGTK with API version 4.1. The browser runs directly on the Mac desktop without an X server. The commands below assume the WebKitGTK engine is already installed. The Homebrew command provides the other build dependencies.
+
+```sh
+brew install pkgconf glib json-glib librsvg gtk+3 libsoup
+make -j4
+make test
+make install
+```
+
+The Makefile looks for WebKitGTK under `~/.local/opt/webkitgtk-quartz-*` and through pkg-config. To select a specific installation, use `make QUARTZ_PREFIX=/path/to/prefix install`. The app is signed locally and depends on the installed engine and Homebrew libraries. The local WebKitGTK 2.52.4 build has WebGL and the Linux bubblewrap sandbox disabled.
+
+For agent control, start the browser from a terminal and use the clients from another terminal. The installer puts all three programs in `~/.local/bin`. They default to the same `quartz` profile. Existing scripts can also use `haxbrowser-quartz`, an alias for `haxbrowser`.
+
+```sh
+haxbrowser https://example.org
+```
+
+```sh
+haxctl tabs
+codex mcp add haxbrowser -- "$HOME/.local/bin/haxmcp"
+```
+
+Both Mac apps start with **agent access enabled** from Finder and the CLI. Local clients running as your user can immediately read pages and interact with them. Click **Pause** or press F8 (Fn+F8 on media keyboards) to suspend access. To start paused, pass `--paused` on the command line. Opening an already running app preserves its pause state. Each simultaneous instance needs its own profile. To use another profile, pass the same `--profile NAME` to the browser and clients. The default Mac socket is `/tmp/haxbrowser-UID/NAME.sock` in a directory accessible only to its owner.
+
+To fit more content in the window, enter `:set zoom.default 85%` in normal mode. This saves the preference for the current profile. Use `-` and `+` for per-tab adjustments.
+
+### Optional Cocoa build
+
+Cocoa uses AppKit and the system WKWebView. It can be built independently with the Xcode command line tools and `brew install pkgconf glib json-glib librsvg`. Its app and executable have separate names, so installing it leaves Quartz as the default.
+
+```sh
+make BACKEND=cocoa -j4
+make BACKEND=cocoa test
+make BACKEND=cocoa install
+open "$HOME/Applications/Haxbrowser Cocoa.app"
+```
+
+Use `haxbrowser-cocoa` for a terminal launch. Cocoa retains its original profile named `default`. Connect with `haxctl --profile default tabs` or `haxmcp --profile default`. The two engines keep separate website data. On Cocoa, use ⌘L to open a URL, ⌘T for a tab, ⌘W to close it, ⌘F to find text and ⌘N for a window.
+
+Both builds share the controller in `src/control.c` through `src/platform.h`, all 35 default MCP tools, the library, sessions, settings, aliases, macros and web app installation. Cocoa implements a subset of the modal commands and engine preferences. GTK-specific themes, some proxy and cookie settings, external editor commands and FIFO userscripts are unavailable there.
+
+See the [Mac performance comparison](docs/MAC_BENCHMARK.md) for timings, memory measurements and instructions to repeat the tests.
+
+## Run on Linux
 
 On Ubuntu 24.04, install the build dependencies and build the three executables.
 
@@ -66,7 +113,7 @@ To disable this for future page loads, run `:set content.autolinks false` and re
 
 ## Progressive Web Apps
 
-Visit an HTTPS site with a [web app manifest](https://www.w3.org/TR/appmanifest/). Click **Install app**, review the name and start URL, then choose **Install and open**. The launcher appears in the Linux application menu. Loopback HTTP sites also work for development. Installation and app management are disabled in private mode.
+Visit an HTTPS site with a [web app manifest](https://www.w3.org/TR/appmanifest/). Click **Install app**, review the name and start URL, then choose **Install and open**. The launcher appears in the Linux application menu or in `~/Applications/Haxbrowser Apps` on macOS. Loopback HTTP sites also work for development. Installation and app management are disabled in private mode.
 
 | Command | Action |
 | --- | --- |
@@ -83,9 +130,9 @@ Apps share the profile's sign-ins, [WebKit site storage](https://webkitgtk.org/r
 
 For agent use, call `pwa_info` with a tab ID to inspect the manifest. After user authorization, call `pwa_install` with that tab ID. Pass the `keyword` from `pwa_install` or `pwa_list` to `pwa_launch`, then use `wait` on the returned tab. Both `pwa_launch` and `pwa_uninstall` accept `{"keyword":"pulse"}` or the original `app_id`. The `tabs` tool reports `manifest` when discovered, plus `keyword`, `app_id` and `in_scope` for launched app tabs.
 
-The installer requires a name or short name. The start URL, scope and manifest ID must share the page's origin, and the start URL must fall within scope. The installer fetches the manifest from the page, so site fetch restrictions can prevent installation. All apps use a dedicated GTK window regardless of the requested display mode. Haxbrowser leaves CSS display-mode detection to WebKit and never forces fullscreen. Offline launches depend on the site's service worker and cached content. Installing an app does not download the entire site.
+The installer requires a name or short name. The start URL, scope and manifest ID must share the page's origin, and the start URL must fall within scope. The installer fetches the manifest from the page, so site fetch restrictions can prevent installation. All apps use a dedicated browser window regardless of the requested display mode. Haxbrowser leaves CSS display-mode detection to WebKit and never forces fullscreen. Offline launches depend on the site's service worker and cached content. Installing an app does not download the entire site.
 
-App records and icons live in the profile's `webapps/` directory. Launchers under `$XDG_DATA_HOME/applications/` use the absolute browser executable path. Run `:app-install` again after moving the executable.
+App records and icons live in the profile's `webapps/` directory. Linux launchers under `$XDG_DATA_HOME/applications/` use the absolute browser executable path. Run `:app-install` again after moving the executable.
 
 ## Agent workflow
 
