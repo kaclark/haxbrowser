@@ -2,6 +2,7 @@
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 #include "platform.h"
+#include "passwords.h"
 #import "cocoa_content.h"
 #include <glib/gstdio.h>
 #include <sys/file.h>
@@ -10,7 +11,8 @@
 
 @interface Controller
     : NSObject <NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate,
-                WKScriptMessageHandler, NSTextFieldDelegate, WKDownloadDelegate>
+                WKScriptMessageHandler, WKScriptMessageHandlerWithReply, NSTextFieldDelegate,
+                WKDownloadDelegate>
 - (void)toggle:(id)sender;
 - (void)select:(id)sender;
 - (void)enter:(id)sender;
@@ -110,6 +112,7 @@ void view_zoom(Tab *t, double level) {
     view(t).pageZoom = CLAMP(level, .25, 5);
 }
 gboolean user_busy(void) {
+    if (browser.dialog) return TRUE;
     for (BrowserWindow *w in windows)
         if (!w.entry.hidden || w.hint || w.mark || w.attachedSheet) return TRUE;
     return !window.selected;
@@ -297,6 +300,7 @@ static void show_pause(BrowserWindow *w) {
     w.activity.stringValue = browser.paused ? @"User control" : @"Agent ready";
 }
 static void pause_agent(BOOL paused) {
+    if (!paused && browser.paused) passwords_resume();
     browser.paused = paused;
     control_pause(paused);
     for (BrowserWindow *w in windows)
@@ -360,6 +364,10 @@ Tab *new_tab(const char *url, void *related) {
             enabled("content.autoplay") ? WKAudiovisualMediaTypeNone : WKAudiovisualMediaTypeAll;
         WKUserContentController *content = cfg.userContentController;
         [content addScriptMessageHandler:controller contentWorld:world() name:@"hax"];
+        if (!browser.private_mode)
+            [content addScriptMessageHandlerWithReply:controller
+                                         contentWorld:[WKContentWorld worldWithName:@PASSWORD_WORLD]
+                                                 name:@"login"];
         content_attach(content);
     }
     WKWebView *v = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:cfg];
@@ -636,6 +644,8 @@ void execute_action(const char *action, int repeat) {
         page(@"copy", @{@"cmd" : @"yank"});
         return;
     }
+    if ([@[ @"password-fill", @"password-save", @"password-forget" ] containsObject:cmd])
+        return password_command(cmd.UTF8String);
     if (configure(cmd.UTF8String, arg.UTF8String)) return;
     if ([cmd isEqual:@"greasemonkey-reload"] || [cmd isEqual:@"adblock-update"]) {
         content_reload([cmd isEqual:@"adblock-update"]);
@@ -780,7 +790,75 @@ void execute_action(const char *action, int repeat) {
         notice("Unsupported command: %s", cmd.UTF8String);
 }
 
+char *password_site(Tab *tab) {
+    if (!tab || browser.private_mode || !web_url(uri(tab))) return NULL;
+    NSURL *url = view(tab).URL;
+    NSString *scheme = url.scheme.lowercaseString, *host = url.host.lowercaseString;
+    if (!host.length) return NULL;
+    BOOL https = [scheme isEqual:@"https"];
+    if (!https && ![@[ @"localhost", @"127.0.0.1", @"::1", @"[::1]" ] containsObject:host])
+        return NULL;
+    if ([host containsString:@":"] && ![host hasPrefix:@"["])
+        host = [NSString stringWithFormat:@"[%@]", host];
+    if (url.port && url.port.intValue != (https ? 443 : 80))
+        return g_strdup_printf("%s://%s:%d", scheme.UTF8String, host.UTF8String, url.port.intValue);
+    return g_strdup_printf("%s://%s", scheme.UTF8String, host.UTF8String);
+}
+
+gboolean password_confirm(const char *action, const char *origin) {
+    if (browser.dialog || !window) return FALSE;
+    browser.dialog = TRUE;
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = [NSString stringWithFormat:@"%s password for %s?", action, origin];
+    alert.informativeText = [NSString stringWithFormat:
+        @"Keychain · Profile %s\nOne login is kept per site in this profile.", browser.profile];
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert addButtonWithTitle:ns(action)];
+    BOOL approved = [alert runModal] == NSAlertSecondButtonReturn;
+    browser.dialog = FALSE;
+    return approved;
+}
+
+void password_invoke(Tab *tab, const char *code) {
+    [view(tab) evaluateJavaScript:ns(code)
+                          inFrame:nil
+                   inContentWorld:[WKContentWorld worldWithName:@PASSWORD_WORLD]
+                completionHandler:nil];
+}
+
+void password_clear_views(void) {
+    for (BrowserWindow *w in windows)
+        for (guint i = 0; i < w.tabs->len; i++)
+            password_invoke(g_ptr_array_index(w.tabs, i), "globalThis.loginAction?.('clear')");
+}
+
+typedef void (^LoginReply)(id, NSString *);
+static void respond_login(gpointer data, const char *login) {
+    LoginReply reply = (__bridge_transfer LoginReply)data;
+    reply(login ? ns(login) : nil, nil);
+}
+
 @implementation Controller
+- (void)userContentController:(WKUserContentController *)content
+      didReceiveScriptMessage:(WKScriptMessage *)msg
+                 replyHandler:(LoginReply)reply {
+    Tab *tab = owner(msg.webView);
+    if (!tab || !msg.frameInfo.mainFrame || ![msg.name isEqual:@"login"] ||
+        ![msg.body isKindOfClass:NSDictionary.class]) {
+        reply(nil, nil);
+        return;
+    }
+    NSDictionary *body = msg.body;
+    NSString *origin = body[@"origin"], *op = body[@"op"], *candidate = body[@"login"];
+    if (![origin isKindOfClass:NSString.class] || ![op isKindOfClass:NSString.class] ||
+        (candidate && ![candidate isKindOfClass:NSString.class])) {
+        reply(nil, nil);
+        return;
+    }
+    password_message(tab, origin.UTF8String, op.UTF8String, [body[@"manual"] isEqual:@YES],
+                     candidate.UTF8String, respond_login, (__bridge_retained void *)[reply copy]);
+}
+
 - (void)install:(id)sender {
     pwa_prompt();
 }

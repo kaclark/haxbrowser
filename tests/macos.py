@@ -12,6 +12,7 @@ import threading
 import time
 
 from integration import Fixture as SharedFixture, WebApp
+from passwords import Login
 
 
 executable = sys.argv[1] if len(sys.argv) > 1 else "./haxbrowser"
@@ -205,6 +206,33 @@ with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.
         assert len({t["window"] for t in tabs}) == 2
         assert call("new_tab")["zoom"] == 1.25
         print("PASS: aliases, macros, multiple Mac windows, settings, pinning, session save and restore")
+    finally:
+        browser.terminate()
+        browser.wait(timeout=5)
+        http.shutdown()
+
+# A real edit in a password field must hand the browser back to the user.
+with tempfile.TemporaryDirectory(dir="/tmp") as root, ThreadingHTTPServer(("127.0.0.1", 0), Login) as http:
+    os.environ.update(XDG_DATA_HOME=root, XDG_CONFIG_HOME=root+"/config", XDG_RUNTIME_DIR=root,
+                      XDG_CACHE_HOME=root+"/cache", HAX_APP_DIR=root + "/Apps")
+    threading.Thread(target=http.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{http.server_port}/"
+    browser = sp.Popen([executable, *client_args, url])
+    try:
+        for _ in range(150):
+            if Path(root, "haxbrowser", profile + ".sock").exists():
+                break
+            time.sleep(.05)
+        call("wait", selector="input[type=password]")
+        call("press", selector="input[type=password]", key="space")
+        for _ in range(50):
+            result = sp.run(["./haxctl", *client_args, "tabs"], capture_output=True, text=True, timeout=5)
+            if "paused" in json.loads(result.stdout).get("error", ""):
+                break
+            time.sleep(.05)
+        else:
+            raise AssertionError("Editing the password did not suspend agent access")
+        print("PASS: editing a login pauses agent access")
     finally:
         browser.terminate()
         browser.wait(timeout=5)

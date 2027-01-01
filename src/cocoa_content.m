@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #import "cocoa_content.h"
 #include "platform.h"
+#include "passwords.h"
 
 static WKContentRuleList *blocklist;
 static NSHashTable<WKUserContentController *> *managers;
@@ -95,6 +96,13 @@ void content_reload(BOOL fetch) {
     NSString *dir = [@(browser.config) stringByAppendingPathComponent:@"greasemonkey"];
     for (NSString *file in [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]) {
         if ([file hasSuffix:@".js"]) add_script([dir stringByAppendingPathComponent:file]);
+    }
+    if (!browser.private_mode && enabled("content.passwords")) {
+        g_autofree char *source = resource("/hax/passwords.js");
+        [scripts addObject:[[WKUserScript alloc] initWithSource:@(source)
+                                                  injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                               forMainFrameOnly:YES
+                                                 inContentWorld:[WKContentWorld worldWithName:@PASSWORD_WORLD]]];
     }
     if (enabled("content.autolinks")) {
         g_autofree char *links = resource("/hax/autolinks.js");

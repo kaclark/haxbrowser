@@ -17,7 +17,7 @@ PLATFORM = browser gtk_view gtk_session gtk_pwa download extension commands
 GUI += webkit2gtk-4.1
 CPPFLAGS += -DHAX_GTK
 ifeq ($(OS),Linux)
-PLATFORM += passwords
+PLATFORM += passwords gtk_passwords linux_keyring
 GUI += libsecret-1
 CPPFLAGS += -DHAX_PASSWORDS
 PKG_CONFIG := env PKG_CONFIG_PATH="$(PKG_CONFIG_PATH):$(HOME)/.local/lib/pkgconfig" $(PKG_CONFIG)
@@ -29,6 +29,7 @@ QUARTZ_PREFIX ?= $(patsubst %/lib/pkgconfig/webkit2gtk-4.1.pc,%,$(lastword $(QUA
 ifneq ($(QUARTZ_PREFIX),)
 PKG_CONFIG := env PKG_CONFIG_PATH="$(QUARTZ_PREFIX)/lib/pkgconfig$(if $(PKG_CONFIG_PATH),:$(PKG_CONFIG_PATH))" $(PKG_CONFIG)
 endif
+PLATFORM += gtk_passwords
 CPPFLAGS += -DBUILDING_GTK__
 FRAMEWORKS += -framework Cocoa -Wl,-rpath,$(shell $(PKG_CONFIG) --variable=libdir webkit2gtk-4.1)
 endif
@@ -36,7 +37,9 @@ else
 $(error BACKEND must be cocoa or gtk)
 endif
 ifeq ($(OS),Darwin)
-PLATFORM += macos_launcher
+PLATFORM += macos_launcher passwords macos_keychain
+CPPFLAGS += -DHAX_PASSWORDS
+FRAMEWORKS += -framework Security
 HELPER = hax-launch
 PREFIX ?= $(HOME)/.local
 APPDIR ?= $(HOME)/Applications
@@ -87,7 +90,12 @@ ifeq ($(BACKEND),gtk)
 	ln -sfn haxbrowser "$(DESTDIR)$(BINDIR)/haxbrowser-quartz"
 endif
 	ditto "$(APP)" "$(DESTDIR)$(APPDIR)/$(APPNAME).app"
-test: app
+$(OBJ)/test-keychain: tests/keychain.m src/macos_keychain.m $(OBJ)/passwords.o
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -fobjc-arc -fblocks -Isrc -DHAX_TEST_KEYCHAIN \
+		-Wno-deprecated-declarations $(shell $(PKG_CONFIG) --cflags $(CORE)) $^ \
+		$(shell $(PKG_CONFIG) --libs $(CORE)) -framework Foundation -framework Security -o $@
+test: app $(OBJ)/test-keychain
+	$(OBJ)/test-keychain
 	python3 tests/macos.py "$(APP)/Contents/MacOS/$(EXE)"
 else
 install: all

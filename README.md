@@ -34,6 +34,8 @@ codex mcp add haxbrowser -- "$HOME/.local/bin/haxmcp"
 
 Both Mac apps start with **agent access enabled** from Finder and the CLI. Local clients running as your user can immediately read pages and interact with them. Click **Pause** or press F8 (Fn+F8 on media keyboards) to suspend access. To start paused, pass `--paused` on the command line. Opening an already running app preserves its pause state. Each simultaneous instance needs its own profile. To use another profile, pass the same `--profile NAME` to the browser and clients. The default Mac socket is `/tmp/haxbrowser-UID/NAME.sock` in a directory accessible only to its owner.
 
+For [saved logins](#saved-passwords-on-macos-and-linux), pause agent access with F8 before entering a password.
+
 To fit more content in the window, enter `:set zoom.default 85%` in normal mode. This saves the preference for the current profile. Use `-` and `+` for per-tab adjustments.
 
 ### Optional Cocoa build
@@ -76,11 +78,14 @@ The launcher opens the selected profile with agent control paused. Omit `DESKTOP
 3. Connect a client. It attaches to the running browser and can reconnect after a restart. Closing the MCP client leaves the window open.
 4. Press **F8** whenever you need private control. The agent can also call `handoff` to pause. Only the window can resume access. Pausing blocks new calls, including reads and screenshots, and cancels outstanding browser operations where possible. It cannot undo a click, stop page scripts already running, or withdraw data already sent.
 
-### Saved passwords on Linux
+## Saved passwords on macOS and Linux
 
 Press **F8** if agent control is on. Sign in normally and choose **Save** in the Haxbrowser dialog after checking the site. On your next visit, click or Tab into the username or password field to fill the saved login. Submit it yourself. Haxbrowser offers **Update** when you submit a changed login. It cannot tell whether the site accepted the password.
 
-Haxbrowser keeps one login per profile and exact origin (scheme, host and port). The username and password go together in the secret value through [libsecret](https://gnome.pages.gitlab.gnome.org/libsecret/func.password_store.html). The profile and origin are searchable keyring metadata. Encryption at rest depends on the desktop keyring. Use a password-protected keyring. If the keyring is unavailable, saving fails without writing a fallback file. Private windows skip saving and filling.
+Haxbrowser keeps one login per profile and exact origin (scheme, host and port). The profile and origin are searchable metadata. The username and password go together in the secret value. If storage is unavailable, saving fails without writing a fallback file. Private windows skip saving and filling.
+
+- Both Quartz and Cocoa use macOS Keychain. macOS may ask you to approve access after an app rebuild or when you switch executables. Check the app and site before allowing access. The two Mac builds use different profiles by default.
+- Linux uses the desktop keyring through [libsecret](https://gnome.pages.gitlab.gnome.org/libsecret/func.password_store.html). Encryption at rest depends on that keyring. Use a password-protected keyring.
 
 | Command | Action |
 | --- | --- |
@@ -93,7 +98,7 @@ These commands take no arguments. Enter passwords only in the website's password
 
 There is no password retrieval tool for agents. Filling requires paused control, and resuming clears pending autofilled password fields. A website and its scripts can read a filled password. Finish signing in before you resume agent access. Pausing cannot undo scripts already run by an agent.
 
-### Connect Codex
+## Connect Codex
 
 From the build directory, register the stdio server with the Codex CLI.
 
@@ -220,6 +225,10 @@ Use `:w` to save your windows, selected tabs, zoom, pin and mute state and WebKi
 Use `:help` for the command index, `:help bindings` for the default key map and `:set` for settings. Search queries go to DuckDuckGo by default. `:open -p URL` launches an ephemeral profile with agent control paused. Private browsing keeps site storage and history in memory. Downloads, explicitly saved files and configuration scripts may still leave data on disk. Read the [configuration and scripts guide](docs/PORT.md#configure-a-profile) before installing executable configuration.
 
 ## Verify
+
+On macOS, run `make test` for Quartz or `make BACKEND=cocoa test` for Cocoa. The tests use visible browser windows with temporary profiles. A separate test executable creates a disposable Keychain for the saved-login tests.
+
+On Linux, install the test dependencies and run the suite.
 
 ```sh
 sudo apt install python3 xvfb xauth xdotool dbus gnome-keyring

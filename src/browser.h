@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "platform.h"
+#ifdef HAX_PASSWORDS
+#include "passwords.h"
+void passwords_attach(Tab *tab);
+#endif
 #include <webkit2/webkit2.h>
 
 typedef enum { NORMAL, INSERT, COMMAND, HINT, CARET, PASS, REGISTER } Mode;
@@ -40,8 +44,3 @@ void extensions_reload(void);
 void extension_command(const char *cmd, const char *args);
 void settings_context(void);
 void toggle_agent(void);
-#ifdef HAX_PASSWORDS
-void passwords_attach(Tab *tab);
-void passwords_resume(void);
-void password_command(const char *cmd);
-#endif
