@@ -827,13 +827,21 @@ int main(int argc, char **argv) {
         g_printerr("Control socket is in use. Choose another --profile.\n");
         return 1;
     }
+    g_set_prgname("haxbrowser");
+    g_set_application_name("Haxbrowser");
     gtk_init(&argc, &argv);
+    gtk_icon_theme_add_resource_path(gtk_icon_theme_get_default(), "/hax/icons");
+    gtk_window_set_default_icon_name("haxbrowser");
     browser.config = g_build_filename(g_get_user_config_dir(), "haxbrowser", browser.profile, NULL);
     g_mkdir_with_parents(browser.config, 0700);
     settings_init();
     library_init();
     commands_init();
-    browser.home = resource("/hax/home.html");
+    g_autofree char *home = resource("/hax/home.html");
+    g_autofree char *logo = resource("/hax/icons/scalable/apps/haxbrowser.svg");
+    GString *page = g_string_new(home);
+    g_string_replace(page, "<!-- logo -->", logo, 1);
+    browser.home = g_string_free(page, FALSE);
     browser.script = resource("/hax/page.js");
     g_autoptr(WebKitWebsiteDataManager) store =
         browser.private_mode ? webkit_website_data_manager_new_ephemeral()

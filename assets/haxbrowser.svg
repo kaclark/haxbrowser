@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Haxbrowser</title>
+  <defs>
+    <linearGradient id="mint" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#a2ffcf"/>
+      <stop offset=".48" stop-color="#66edc3"/>
+      <stop offset="1" stop-color="#24cabc"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="11" width="112" height="110" rx="30" fill="#128e89"/>
+  <rect x="8" y="7" width="112" height="110" rx="30" fill="url(#mint)"/>
+  <path fill="#0a292c" d="M42 29h18l-6 25h18l3-12-10-5 39-15-9 40-4-12-11 45H62l6-25H50l-6 25H26z"/>
+</svg>

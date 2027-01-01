@@ -16,7 +16,13 @@ make -j
 ./haxbrowser --profile work --paused https://example.org
 ```
 
-Use the same profile name in all three programs. The default is `default`. An optional `make install PREFIX="$HOME/.local"` copies the three self-contained executables to `~/.local/bin`. They still require the shared libraries.
+Use the same profile name in all three programs. The default is `default`. To install the three executables in `~/.local/bin` and register Haxbrowser in the desktop application menu, run
+
+```sh
+make install PREFIX="$HOME/.local" DESKTOP_PROFILE=work
+```
+
+The launcher opens the selected profile with agent control paused. Omit `DESKTOP_PROFILE` to use `default`. On GNOME, search for **Haxbrowser** and right-click the [mint H icon](assets/haxbrowser.svg) to pin it to the Dash. Installation leaves your default browser unchanged.
 
 1. Open the site in Haxbrowser and sign in yourself. Each profile starts clean. Haxbrowser does not import another browser's credentials.
 2. Press **F8** or click **Resume**. Without `--paused`, control starts enabled. The last agent operation and tab id appear at the bottom right.

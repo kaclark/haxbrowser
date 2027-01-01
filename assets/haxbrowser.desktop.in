@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Haxbrowser
+GenericName=Web Browser
+Comment=Browse the web with keyboard commands and optional agent control
+Exec="@BINDIR@/haxbrowser" --profile @PROFILE@ --paused
+Icon=haxbrowser
+Terminal=false
+StartupNotify=true
+StartupWMClass=Haxbrowser
+Categories=Network;WebBrowser;
+Keywords=Web;Internet;Browser;MCP;
