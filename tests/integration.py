@@ -472,9 +472,12 @@ def extended():
     ex("quit")
     assert browser.wait(timeout=5) == 0
     start("--session", "two")
-    tool("wait", text="Signed in")
-    assert len({t["window"] for t in tool("tabs")["tabs"]}) == 2
-    tool("focus", tab=next(t for t in tool("tabs")["tabs"] if t["window"]==2)["id"])
+    # Window focus can still change while the restored pages are loading.
+    restored = tool("tabs")["tabs"]
+    assert len({t["window"] for t in restored}) == 2
+    second = next(t["id"] for t in restored if t["window"] == 2)
+    tool("focus", tab=second)
+    tool("wait", tab=second, text="Signed in")
     time.sleep(.2)
     ex("window-only")
     assert len(tool("tabs")["tabs"]) == 1

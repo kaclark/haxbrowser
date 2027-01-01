@@ -1,6 +1,6 @@
 # Haxbrowser
 
-A Linux and macOS browser for an agent and a person sharing one visible session. GTK and WebKitGTK are the default on Linux and macOS. The Mac build uses GTK’s Quartz display backend. An optional AppKit and WKWebView build shares the C controller, CLI and MCP server. A small script in an isolated WebKit world handles DOM inspection, form actions and hint overlays.
+Haxbrowser lets a person and an agent share one visible browser session on Linux, macOS and Termux on Android. GTK and WebKitGTK are the default on Linux and macOS. The Mac build uses GTK’s Quartz display backend. An optional AppKit and WKWebView build shares the C controller, CLI and MCP server. A small script in an isolated WebKit world handles DOM inspection, form actions and hint overlays.
 
 This C port of [qutebrowser](https://github.com/qutebrowser/qutebrowser) uses its modal key map and command vocabulary. It includes multiple windows, completion, configurable bindings, named sessions, private browsing, installable Progressive Web Apps, history, bookmarks, downloads, filtering and scripts. See the [compatibility guide](docs/PORT.md) for differences in settings, command flags, extensions and engine behavior.
 
@@ -54,6 +54,31 @@ Use `haxbrowser-cocoa` for a terminal launch. Cocoa retains its original profile
 Both builds share the controller in `src/control.c` through `src/platform.h`, all 35 default MCP tools, the library, sessions, settings, aliases, macros and web app installation. Cocoa implements a subset of the modal commands and engine preferences. GTK-specific themes, some proxy and cookie settings, external editor commands and FIFO userscripts are unavailable there.
 
 See the [Mac performance comparison](docs/MAC_BENCHMARK.md) for timings, memory measurements and instructions to repeat the tests.
+
+## Run on Android with Termux
+
+Haxbrowser runs as a native Termux X11 application. Build it from the repository root in Termux's home directory. The packaging script uses the current Termux prefix and device architecture. It builds all three programs and prints the path to the local Debian package.
+
+```sh
+pkg install x11-repo
+pkg install clang make pkg-config glib gtk3 json-glib libsecret libsqlite libsoup3 webkit2gtk-4.1
+sh termux/package.sh
+```
+
+Install the resulting package with `apt install ./build/haxbrowser_0.3.0_aarch64.deb`, adjusting the filename to match the build output. For a local run without installing, use `./haxbrowser` from the repository root.
+
+Start your X server and open a Termux shell with `DISPLAY` set to its display. For example, with Termux:X11 running on display 1, launch the installed browser with agent access paused.
+
+```sh
+DISPLAY=:1 haxbrowser --paused https://example.org
+```
+
+For saved logins, run in a desktop session with an unlocked Secret Service keyring. The tests use their own X display, D-Bus session and disposable keyring.
+
+```sh
+pkg install python xorg-server-xvfb xorg-xauth xdotool dbus gnome-keyring
+make test
+```
 
 ## Run on Linux
 
