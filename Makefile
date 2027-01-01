@@ -16,6 +16,12 @@ else ifeq ($(BACKEND),gtk)
 PLATFORM = browser gtk_view gtk_session gtk_pwa download extension commands
 GUI += webkit2gtk-4.1
 CPPFLAGS += -DHAX_GTK
+ifeq ($(OS),Linux)
+PLATFORM += passwords
+GUI += libsecret-1
+CPPFLAGS += -DHAX_PASSWORDS
+PKG_CONFIG := env PKG_CONFIG_PATH="$(PKG_CONFIG_PATH):$(HOME)/.local/lib/pkgconfig" $(PKG_CONFIG)
+endif
 ifeq ($(OS),Darwin)
 # Allow the local Quartz engine to coexist with other WebKit installations.
 QUARTZ_PC := $(wildcard $(HOME)/.local/opt/webkitgtk-quartz-*/lib/pkgconfig/webkit2gtk-4.1.pc)
@@ -50,7 +56,7 @@ $(OBJ)/%.o: src/%.m | $(OBJ)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -fobjc-arc -fblocks $(shell $(PKG_CONFIG) --cflags $(CORE) $(GUI)) -MMD -MP -c $< -o $@
 $(OBJ)/%.o: src/%.c | $(OBJ)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(shell $(PKG_CONFIG) --cflags $(CORE) $(GUI)) -MMD -MP -c $< -o $@
-$(OBJ)/assets.c: assets/resources.xml assets/page.js assets/autolinks.js assets/autolinks.css assets/pwa.js assets/home.html assets/haxbrowser.svg assets/chrome.css assets/bindings.tsv assets/commands.tsv assets/config.py | $(OBJ)
+$(OBJ)/assets.c: assets/resources.xml assets/page.js assets/passwords.js assets/autolinks.js assets/autolinks.css assets/pwa.js assets/home.html assets/haxbrowser.svg assets/chrome.css assets/bindings.tsv assets/commands.tsv assets/config.py | $(OBJ)
 	glib-compile-resources --sourcedir=assets --generate-source --target=$@ $<
 $(OBJ)/assets.o: $(OBJ)/assets.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags gio-2.0) -c $< -o $@
@@ -92,6 +98,9 @@ install: all
 	install -Dm644 $(OBJ)/haxbrowser.desktop "$(DESTDIR)$(DATADIR)/applications/haxbrowser.desktop"
 test: all
 	python3 tests/integration.py
+ifeq ($(OS),Linux)
+	python3 tests/passwords.py
+endif
 endif
 clean:
 	rm -rf build haxbrowser haxbrowser-cocoa haxctl haxmcp hax-launch

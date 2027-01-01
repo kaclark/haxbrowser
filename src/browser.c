@@ -240,6 +240,9 @@ void mode(Mode next) {
 }
 
 void toggle_agent(void) {
+#ifdef HAX_PASSWORDS
+    if (browser.paused) passwords_resume();
+#endif
     browser.paused = !browser.paused;
     control_pause(browser.paused);
     for (GList *it = browser.windows; it; it = it->next) {

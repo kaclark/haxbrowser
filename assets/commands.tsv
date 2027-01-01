@@ -65,6 +65,9 @@ mode-enter	Enter a key mode.
 navigate	Open typical prev/next links or navigate using the URL path.
 nop	Do nothing.
 open	Open a URL or search. Use -t, -b, -w or -p to choose a target.
+password-fill	(Linux) Pause agent access and fill the saved login for this site.
+password-forget	(Linux) Remove the saved login for this site and profile.
+password-save	(Linux) Offer to save or update the login entered on this page.
 print	Show the print dialog for this page.
 process	List or stop a process started by this browser.
 quickmark-add	Add a new quickmark.

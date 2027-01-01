@@ -644,6 +644,10 @@ void execute_action(const char *line, int count) {
     }
     if (eq(cmd, "apps") || eq(cmd, "app-install") || eq(cmd, "app-open") || eq(cmd, "app-remove"))
         return pwa_command(cmd, args);
+#ifdef HAX_PASSWORDS
+    if (eq(cmd, "password-fill") || eq(cmd, "password-save") || eq(cmd, "password-forget"))
+        return password_command(cmd);
+#endif
     if (library_command(cmd, args, fresh)) return;
     if (eq(cmd, "open") || eq(cmd, "tabopen") || eq(cmd, "home")) {
         if (window) new_window();

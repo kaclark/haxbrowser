@@ -71,6 +71,9 @@ static const char *fallbacks[][2] = {{"url.default_page", "about:blank"},
                                      {"auto_save.session", "false"},
                                      {"content.autoplay", "false"},
                                      {"content.autolinks", "true"},
+#ifdef HAX_PASSWORDS
+                                     {"content.passwords", "true"},
+#endif
                                      {"content.images", "true"},
                                      {"content.javascript.enabled", "true"},
                                      {"content.javascript.can_open_tabs_automatically", "false"},

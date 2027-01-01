@@ -116,6 +116,9 @@ void extensions_attach(Tab *t) {
                                          WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, WORLD, NULL, NULL);
     webkit_user_content_manager_add_script(manager, injected);
     webkit_user_script_unref(injected);
+#ifdef HAX_PASSWORDS
+    passwords_attach(t);
+#endif
     for (guint i = 0; i < scripts->len; i++)
         webkit_user_content_manager_add_script(manager, scripts->pdata[i]);
     webkit_user_content_manager_remove_all_style_sheets(manager);

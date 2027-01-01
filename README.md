@@ -58,7 +58,7 @@ See the [Mac performance comparison](docs/MAC_BENCHMARK.md) for timings, memory 
 On Ubuntu 24.04, install the build dependencies and build the three executables.
 
 ```sh
-sudo apt install build-essential pkg-config libglib2.0-dev libwebkit2gtk-4.1-dev libjson-glib-dev libsqlite3-dev libsoup-3.0-dev
+sudo apt install build-essential pkg-config libglib2.0-dev libwebkit2gtk-4.1-dev libjson-glib-dev libsqlite3-dev libsoup-3.0-dev libsecret-1-dev gnome-keyring
 make -j
 ./haxbrowser --profile work --paused https://example.org
 ```
@@ -75,6 +75,23 @@ The launcher opens the selected profile with agent control paused. Omit `DESKTOP
 2. Press **F8** or click **Resume**. Without `--paused`, control starts enabled. The last agent operation and tab id appear at the bottom right.
 3. Connect a client. It attaches to the running browser and can reconnect after a restart. Closing the MCP client leaves the window open.
 4. Press **F8** whenever you need private control. The agent can also call `handoff` to pause. Only the window can resume access. Pausing blocks new calls, including reads and screenshots, and cancels outstanding browser operations where possible. It cannot undo a click, stop page scripts already running, or withdraw data already sent.
+
+### Saved passwords on Linux
+
+Press **F8** if agent control is on. Sign in normally and choose **Save** in the Haxbrowser dialog after checking the site. On your next visit, click or Tab into the username or password field to fill the saved login. Submit it yourself. Haxbrowser offers **Update** when you submit a changed login. It cannot tell whether the site accepted the password.
+
+Haxbrowser keeps one login per profile and exact origin (scheme, host and port). The username and password go together in the secret value through [libsecret](https://gnome.pages.gitlab.gnome.org/libsecret/func.password_store.html). The profile and origin are searchable keyring metadata. Encryption at rest depends on the desktop keyring. Use a password-protected keyring. If the keyring is unavailable, saving fails without writing a fallback file. Private windows skip saving and filling.
+
+| Command | Action |
+| --- | --- |
+| `:password-fill` | Pause agent control and fill an empty login form. |
+| `:password-save` | Ask to save the current form before submitting it. Useful for custom sign-in buttons. |
+| `:password-forget` | Confirm deletion of the current site's login from this profile. |
+| `:set content.passwords false` | Disable saving and filling. Set it to `true` and reload to enable it again. |
+
+These commands take no arguments. Enter passwords only in the website's password field. Filling requires a visible top-level login on HTTPS (or local loopback for testing). Haxbrowser skips new-password fields, ambiguous forms, cross-origin submissions and named password fields sent by GET.
+
+There is no password retrieval tool for agents. Filling requires paused control, and resuming clears pending autofilled password fields. A website and its scripts can read a filled password. Finish signing in before you resume agent access. Pausing cannot undo scripts already run by an agent.
 
 ### Connect Codex
 
@@ -205,11 +222,11 @@ Use `:help` for the command index, `:help bindings` for the default key map and 
 ## Verify
 
 ```sh
-sudo apt install python3 xvfb xauth xdotool dbus
+sudo apt install python3 xvfb xauth xdotool dbus gnome-keyring
 make test
 ```
 
-The suite uses a private X display, temporary XDG directories and a loopback HTTP fixture. It exercises real WebKit navigation, a simulated login across restarts, web app installation and offline relaunch with the server shut down, hints, tab and popup handling, form controls, pointer input, MCP, direct socket validation, handoff and cancellation. Python is used for tests and optional config.py compatibility. To check a separate running test profile with the Python MCP SDK, run `uv run --with 'mcp>=1.12,<2' tests/sdk_smoke.py PROFILE`.
+The suite uses a private X display, temporary XDG directories and a loopback HTTP fixture. The password tests run their own GNOME Keyring on an isolated session bus with a temporary home directory. The suite exercises real WebKit navigation, a simulated login across restarts, web app installation and offline relaunch with the server shut down, hints, tab and popup handling, form controls, pointer input, MCP, direct socket validation, handoff and cancellation. Python is used for tests and optional config.py compatibility. To check a separate running test profile with the Python MCP SDK, run `uv run --with 'mcp>=1.12,<2' tests/sdk_smoke.py PROFILE`.
 
 ## Source and license
 

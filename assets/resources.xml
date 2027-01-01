@@ -3,6 +3,7 @@
     <file>home.html</file>
     <file alias="icons/scalable/apps/haxbrowser.svg">haxbrowser.svg</file>
     <file>page.js</file>
+    <file>passwords.js</file>
     <file>autolinks.js</file>
     <file>autolinks.css</file>
     <file>pwa.js</file>

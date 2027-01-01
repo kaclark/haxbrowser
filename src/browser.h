@@ -40,3 +40,8 @@ void extensions_reload(void);
 void extension_command(const char *cmd, const char *args);
 void settings_context(void);
 void toggle_agent(void);
+#ifdef HAX_PASSWORDS
+void passwords_attach(Tab *tab);
+void passwords_resume(void);
+void password_command(const char *cmd);
+#endif
