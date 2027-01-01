@@ -257,11 +257,47 @@ void pwa_complete(const char *query) {
     }
 }
 
+static char *app_logo(const char *id, const char *name) {
+    g_autofree char *path = record_path(id, "png");
+    g_autoptr(GdkPixbuf) image = gdk_pixbuf_new_from_file_at_scale(path, 144, 144, TRUE, NULL);
+    g_autofree char *png = NULL;
+    gsize size;
+    if (image && gdk_pixbuf_save_to_buffer(image, &png, &size, "png", NULL, NULL)) {
+        g_autofree char *data = g_base64_encode((const guchar *)png, size);
+        return g_strdup_printf("<img class=logo alt=\"\" src=\"data:image/png;base64,%s\">", data);
+    }
+    g_autofree char *initial = g_utf8_substring(name, 0, 1);
+    return g_markup_printf_escaped("<span class=logo aria-hidden=true>%s</span>", initial);
+}
+
+static void show_apps(JsonArray *items) {
+    if (!json_array_get_length(items))
+        return show_text("Web apps", "No apps installed. Use :app-install on a web app's page.");
+    g_autoptr(GString) html = g_string_new(
+        "<style>article{display:flex;align-items:center;gap:20px;padding:20px;"
+        "margin:16px 0;background:#191f26;border:1px solid #2b3540;border-radius:16px}"
+        ".logo{flex:none;width:72px;height:72px;border-radius:16px;display:grid;place-items:center;"
+        "background:#263a40;color:#71e8bf;font-size:32px;font-weight:600;text-transform:uppercase}"
+        "article div{min-width:0}strong{font-size:19px}small{display:block;margin:4px 0 10px}"
+        "code{color:#71e8bf}article code{color:#96a6b7;font-size:13px}b{color:#71e8bf}</style>"
+        "Use <code>:app-open</code> or <code>:app-remove</code> with a unique ID prefix.");
+    for (guint i = 0; i < json_array_get_length(items); i++) {
+        JsonObject *info = json_array_get_object_element(items, i);
+        const char *id = str(info, "app_id"), *name = str(info, "name");
+        g_autofree char *logo = app_logo(id, name);
+        g_autofree char *details = g_markup_printf_escaped(
+            "<div><strong>%s</strong><small>%s</small><code><b>%.8s</b>%s</code></div>", name,
+            str(info, "start_url"), id, id + 8);
+        g_string_append_printf(html, "<article>%s%s</article>", logo, details);
+    }
+    show_page("Web apps", html->str);
+}
+
 void pwa_command(const char *cmd, const char *args) {
     if (browser.private_mode) return notice("Web apps disabled in private mode");
     if (eq(cmd, "app-install")) return pwa_query(current_tab(), TRUE, NULL, install_ready, NULL);
     g_autoptr(JsonArray) items = installed();
-    g_autoptr(GString) list = g_string_new("Use :app-open or :app-remove with an id prefix.\n");
+    if (eq(cmd, "apps")) return show_apps(items);
     const char *match = NULL;
     for (guint i = 0; i < json_array_get_length(items); i++) {
         JsonObject *info = json_array_get_object_element(items, i);
@@ -270,11 +306,6 @@ void pwa_command(const char *cmd, const char *args) {
             if (match) return notice("Ambiguous app id");
             match = id;
         }
-        g_string_append_printf(list, "\n%s\n%s\n%s\n", str(info, "name"), str(info, "start_url"), id);
-    }
-    if (eq(cmd, "apps")) {
-        if (!json_array_get_length(items)) g_string_append(list, "\nNo apps installed.");
-        return show_text("Web apps", list->str);
     }
     if (!match) return notice("Specify an installed app id from :apps");
     g_autoptr(JsonObject) out = pwa_manage(eq(cmd, "app-open") ? "pwa_launch" : "pwa_uninstall", match);

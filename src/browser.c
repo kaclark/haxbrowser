@@ -624,7 +624,7 @@ void show_page(const char *title, const char *html) {
     g_autofree char *safe = g_markup_escape_text(title, -1);
     g_autofree char *page = g_strdup_printf(
         "<!doctype html><meta charset=utf-8>"
-        "<meta http-equiv=Content-Security-Policy content=\"default-src 'none'; style-src "
+        "<meta http-equiv=Content-Security-Policy content=\"default-src 'none'; img-src data:; style-src "
         "'unsafe-inline'\">"
         "<title>%s</title><style>body{font:16px system-ui;background:#101419;color:#dde6ee;"
         "max-width:860px;margin:60px auto;padding:0 25px;overflow-wrap:anywhere}a{color:#71e8bf}"

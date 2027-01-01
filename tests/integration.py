@@ -134,7 +134,7 @@ class WebApp(Fixture):
         kind = "text/html"
         if self.path == "/assets/app.webmanifest":
             kind = "application/manifest+json"
-            body = json.dumps({"id": "notes#ignored", "name": "Notes\nExec=untrusted",
+            body = json.dumps({"id": "notes#ignored", "name": "Notes <test> & co\nExec=untrusted",
                                "start_url": "../notes/start?app=1", "scope": "../notes/",
                                "display": "standalone", "icons": [{"src":"icon.png", "sizes":"256x256"}]})
         elif self.path == "/assets/icon.png":
@@ -181,7 +181,7 @@ def web_apps():
     with ThreadingHTTPServer(("127.0.0.1", 0), WebApp) as server:
         base = f"http://127.0.0.1:{server.server_port}"
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        start(url + "/login")
+        start("--allow-eval", url + "/login")
         tool("wait", text="Ready")
         assert "manifest" in cli("pwa_install", False)["error"]
         tool("navigate", url=base + "/bad")
@@ -221,7 +221,17 @@ def web_apps():
             sp.run(["desktop-file-validate", launcher], check=True)
         launch = ["./haxbrowser", *PROFILE_ARGS, "--app", app_id]
         ex("apps")
-        tool("wait", text=app_id)
+        tool("wait", text=app_id, selector="article img.logo")
+        assert "Notes <test> & co" in tool("read")["text"]
+        assert cli("evaluate", expression="""document.images[0].naturalWidth > 0 &&
+            document.images[0].src.startsWith('data:image/png;base64,')""")["value"]
+        keys("d")
+        saved = icon.read_bytes()
+        icon.unlink()
+        ex("apps")
+        tool("wait", text=app_id, selector="article span.logo")
+        assert cli("evaluate", expression="document.querySelector('.logo').textContent")["value"] == "N"
+        icon.write_bytes(saved)
         keys("d")
         ex("app-open Notes", "Tab")
         tool("wait", text="Cached page")
