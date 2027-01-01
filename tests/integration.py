@@ -26,6 +26,28 @@ class Fixture(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.send_response(200)
+        if self.path == "/links.txt":
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(b"Plain text: https://example.org/manual.")
+            return
+        if self.path == "/links":
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(f"""<!doctype html><title>Links</title>
+            <p id="urls">See (http://127.0.0.1:{self.server.server_port}/docs_(v1)?a=1&amp;b=2),
+                www.example.org and https://example.net/#top.</p>
+            <div id="skip"><a href="/next">https://example.org</a>
+            <code>https://example.org</code><pre>https://example.org</pre>
+            <div contenteditable><b>https://example.org</b></div>
+            <textarea>https://example.org</textarea><button>https://example.org</button>
+            javascript:alert(1) https://example.org@other.invalid</div>
+            <p id="dynamic">Waiting</p>
+            <script>setTimeout(() => {{
+              document.querySelector('#dynamic').firstChild.data = 'https://example.com/dynamic';
+              document.body.insertAdjacentHTML('beforeend','<p id="added">www.example.net</p>');
+            }}, 200)</script>""".encode())
+            return
         if self.path == "/attachment":
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Disposition", 'attachment; filename="report.txt"')
@@ -180,6 +202,35 @@ class WebApp(Fixture):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body.encode() if isinstance(body, str) else body)
+
+
+def autolinks():
+    start("--allow-eval", url + "/links")
+    tool("wait", selector="#added a")
+    dest = url + "/docs_(v1)?a=1&b=2"
+    links = [c for c in tool("snapshot")["controls"] if c.get("href")]
+    assert [a["href"] for a in links] == [
+        dest, "https://www.example.org/", "https://example.net/#top", url + "/next",
+        "https://example.com/dynamic", "https://www.example.net/"], links
+    assert cli("evaluate", expression="""(() => {
+        const a = document.querySelector('#urls a');
+        const style = getComputedStyle(a);
+        return style.textDecorationLine.includes('underline') &&
+            style.color !== getComputedStyle(a.parentNode).color &&
+            a.nextSibling.data.startsWith('),') && !document.querySelector('#skip .hax-autolink');
+    })()""")["value"]
+    tool("click", ref=links[0]["ref"])
+    tool("wait", url=dest, text="Ready")
+    tool("navigate", url=url + "/links.txt")
+    tool("wait", selector="a.hax-autolink")
+    assert tool("snapshot")["controls"][0]["href"] == "https://example.org/manual"
+    ex("set content.autolinks false")
+    tool("navigate", url=url + "/links")
+    tool("wait", selector="#added")
+    assert not cli("evaluate", expression="!!document.querySelector('.hax-autolink')")["value"]
+    ex("set content.autolinks true")
+    stop()
+    print("PASS: clickable URLs, punctuation, dynamic text, excluded controls and opt-out")
 
 
 def web_apps():
@@ -582,6 +633,7 @@ if __name__ == "__main__":
         bridge = sp.Popen(["./haxmcp", *PROFILE_ARGS], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
         try:
             exercise()
+            autolinks()
             web_apps()
             extended()
             print("PASS: shared login, persistence, keyboard and agent control, MCP, isolation and pause")

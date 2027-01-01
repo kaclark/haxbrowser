@@ -58,6 +58,12 @@ codex mcp add haxbrowser-remote -- ssh -T desktop /home/me/.local/bin/haxmcp --p
 
 The bridge implements the [MCP tools protocol](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) over newline-delimited JSON-RPC. It negotiates revisions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05. It handles one request at a time. There is no browser TCP listener or Chrome DevTools Protocol endpoint.
 
+## Clickable URLs
+
+Haxbrowser highlights plain HTTP, HTTPS and `www.` addresses in page text, including text added after loading and plain-text web documents. Click a highlighted address or use the usual link hints. Addresses starting with `www.` open over HTTPS. Existing links, controls, editable fields and code blocks keep their original behavior.
+
+To disable this for future page loads, run `:set content.autolinks false` and reload the page. Use `:set content.autolinks true` to turn it back on.
+
 ## Progressive Web Apps
 
 Visit an HTTPS site with a [web app manifest](https://www.w3.org/TR/appmanifest/). Click **Install app**, review the name and start URL, then choose **Install and open**. The launcher appears in the Linux application menu. Loopback HTTP sites also work for development. Installation and app management are disabled in private mode.

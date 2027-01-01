@@ -191,6 +191,22 @@ void extensions_attach(Tab *t) {
     for (guint i = 0; i < scripts->len; i++)
         webkit_user_content_manager_add_script(manager, scripts->pdata[i]);
     webkit_user_content_manager_remove_all_style_sheets(manager);
+    if (enabled("content.autolinks")) {
+        g_autofree char *source = resource("/hax/autolinks.js");
+        WebKitUserScript *links = webkit_user_script_new_for_world(
+            source, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_END,
+            WORLD, NULL, NULL);
+        webkit_user_content_manager_add_script(manager, links);
+        webkit_user_script_unref(links);
+        WebKitUserStyleSheet *style = webkit_user_style_sheet_new(
+            "a.hax-autolink{color:color-mix(in srgb,currentColor 36%,#5585ff)!important;"
+            "text-decoration:underline!important;text-underline-offset:0.15em!important;"
+            "overflow-wrap:anywhere}a.hax-autolink:is(:hover,:focus-visible){"
+            "text-decoration-thickness:2px!important}",
+            WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, WEBKIT_USER_STYLE_LEVEL_USER, NULL, NULL);
+        webkit_user_content_manager_add_style_sheet(manager, style);
+        webkit_user_style_sheet_unref(style);
+    }
     if (eq(setting("scrolling.bar"), "never")) {
         WebKitUserStyleSheet *style = webkit_user_style_sheet_new(
             "::-webkit-scrollbar{display:none!important}", WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,
