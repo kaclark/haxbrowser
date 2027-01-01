@@ -1,9 +1,9 @@
 # Derived from qutebrowser doc/help/commands.asciidoc, GPL-3.0-or-later
 adblock-update	Refresh the configured hosts and WebKit filter lists.
 app-install	Install or update this page's web app and desktop launcher.
-app-open	Launch a web app by id or unique id prefix. Use Tab to complete by name.
-app-remove	Remove a web app by id or unique id prefix, keeping shared site data.
-apps	List installed web apps in this profile.
+app-open	Launch a web app by keyword or name. Use Tab to complete.
+app-remove	Remove a web app by keyword or name, keeping shared site data.
+apps	Show a grid of installed web apps with their keywords.
 back	Go back in the history of the current tab.
 bind	Bind a key to a command.
 bookmark-add	Save the current page as a bookmark, or a specific url.

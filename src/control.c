@@ -190,6 +190,11 @@ static void evaluated(GObject *source, GAsyncResult *res, gpointer data) {
         if (result) json_object_remove_member(result, "document");
     }
     if (!result) return fail(r, err ? err->message : "Page unavailable. Wait for loading and retry.");
+    if (eq(method, "click") && has(result, "launchApp")) {
+        if (!current_tab()->app_menu || !eq(uri(current_tab()), "about:blank"))
+            return fail(r, "Web app menu closed");
+        return reply(r, pwa_manage("pwa_launch", str(result, "launchApp")));
+    }
     if (eq(method, "press")) press(WEBKIT_WEB_VIEW(source), str(obj(r->call, "params"), "key"));
     if (eq(method, "wait")) setobj(result, "tab", tab_info(current_tab()));
     reply(r, json_object_ref(result));
@@ -260,7 +265,7 @@ static void dispatch(Request *r) {
     if (g_str_has_prefix(method, "pwa_") && browser.private_mode)
         return fail(r, "Web apps disabled in private mode");
     if (eq(method, "pwa_list") || eq(method, "pwa_launch") || eq(method, "pwa_uninstall")) {
-        JsonObject *out = pwa_manage(method, str(args, "app_id"));
+        JsonObject *out = pwa_manage(method, str(args, has(args, "keyword") ? "keyword" : "app_id"));
         show_action(method, getint(out, "id", 0));
         return reply(r, out);
     }

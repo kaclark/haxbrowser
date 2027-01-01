@@ -73,18 +73,126 @@ static JsonObject *lookup(const char *id) {
     return key && eq(key, id) ? g_steal_pointer(&info) : NULL;
 }
 
+// Keywords are safe to insert into the command line, including for untrusted manifest names.
+static gboolean valid_keyword(const char *word) {
+    return *word && strlen(word) <= 48 && g_ascii_isalnum(*word) &&
+           strspn(word, "abcdefghijklmnopqrstuvwxyz0123456789-") == strlen(word);
+}
+
+static char *first_word(const char *name) {
+    g_autofree char *ascii = g_str_to_ascii(name, "C");
+    const char *start = ascii;
+    while (*start && !g_ascii_isalnum(*start))
+        start++;
+    const char *end = start;
+    while (g_ascii_isalnum(*end) && end - start < 32)
+        end++;
+    return g_ascii_strdown(start, end - start);
+}
+
+static void choose_keyword(JsonObject *info, GHashTable *used) {
+    g_autofree char *base = first_word(str(info, "name"));
+    if (!*base) {
+        g_autoptr(GUri) url = app_url(str(info, "start_url"));
+        g_free(base);
+        base = first_word(g_uri_get_host(url));
+    }
+    if (!*base) {
+        g_free(base);
+        base = g_strdup("app");
+    }
+    g_autofree char *word = g_strdup(base);
+    for (guint n = 2; g_hash_table_contains(used, word); n++) {
+        g_free(word);
+        word = g_strdup_printf("%s-%u", base, n);
+    }
+    setstr(info, "keyword", word);
+}
+
+static gint by_keyword(gconstpointer a, gconstpointer b) {
+    JsonObject *left = (JsonObject *)a, *right = (JsonObject *)b;
+    int order = strcmp(str(left, "keyword"), str(right, "keyword"));
+    return order ? order : strcmp(str(left, "app_id"), str(right, "app_id"));
+}
+
 static JsonArray *installed(void) {
-    JsonArray *items = json_array_new();
     g_autofree char *dir = g_build_filename(browser.dir, "webapps", NULL);
     g_autoptr(GDir) folder = g_dir_open(dir, 0, NULL);
+    g_autoptr(GList) records = NULL;
     const char *name;
     while (folder && (name = g_dir_read_name(folder))) {
         if (strlen(name) != 69 || !g_str_has_suffix(name, ".json")) continue;
         g_autofree char *id = g_strndup(name, 64);
         JsonObject *info = lookup(id);
-        if (info) json_array_add_object_element(items, info);
+        if (info) records = g_list_prepend(records, info);
     }
+
+    // Reserve existing keywords first. Backfill old profiles once, keeping shortcuts stable.
+    g_autoptr(GHashTable) used = g_hash_table_new(g_str_hash, g_str_equal);
+    records = g_list_sort(records, by_keyword);
+    for (GList *it = records; it; it = it->next) {
+        JsonObject *info = it->data;
+        const char *word = str(info, "keyword");
+        if (valid_keyword(word) && !g_hash_table_contains(used, word))
+            g_hash_table_add(used, (gpointer)word);
+        else
+            json_object_remove_member(info, "keyword");
+    }
+    for (GList *it = records; it; it = it->next) {
+        JsonObject *info = it->data;
+        if (has(info, "keyword")) continue;
+        choose_keyword(info, used);
+        g_hash_table_add(used, (gpointer)str(info, "keyword"));
+        g_autofree char *path = record_path(str(info, "app_id"), "json");
+        g_autofree char *data = encode(info);
+        if (!g_file_set_contents(path, data, -1, NULL))
+            notice("Could not save keyword for %s", str(info, "name"));
+    }
+    JsonArray *items = json_array_new();
+    records = g_list_sort(records, by_keyword);
+    for (GList *it = records; it; it = it->next)
+        json_array_add_object_element(items, it->data);
     return items;
+}
+
+static gboolean assign_keyword(JsonObject *info) {
+    g_autoptr(JsonArray) items = installed();
+    g_autoptr(GHashTable) used = g_hash_table_new(g_str_hash, g_str_equal);
+    for (guint i = 0; i < json_array_get_length(items); i++) {
+        JsonObject *item = json_array_get_object_element(items, i);
+        if (eq(str(item, "app_id"), str(info, "app_id"))) {
+            setstr(info, "keyword", str(item, "keyword"));
+            return TRUE;
+        }
+        g_hash_table_add(used, (gpointer)str(item, "keyword"));
+    }
+    choose_keyword(info, used);
+    return FALSE;
+}
+
+static JsonObject *resolve(const char *query, gboolean removing) {
+    g_autofree char *key = g_utf8_casefold(query, -1);
+    g_strstrip(key);
+    if (!*key) return failure("Choose an app keyword from :apps");
+    g_autoptr(JsonArray) items = installed();
+    JsonObject *match = NULL;
+    gboolean ambiguous = FALSE;
+    gboolean legacy = strlen(key) >= 8;
+    gboolean full_id = valid_id(key);
+    for (guint i = 0; i < json_array_get_length(items); i++) {
+        JsonObject *item = json_array_get_object_element(items, i);
+        const char *word = str(item, "keyword"), *id = str(item, "app_id");
+        if (eq(key, id) || eq(key, word)) return json_object_ref(item);
+        if (full_id) continue;
+        g_autofree char *name = g_utf8_casefold(str(item, "name"), -1);
+        // A repeated removal of "notes" must never remove "notes-2".
+        gboolean prefix = g_str_has_prefix(word, key) || g_str_has_prefix(name, key);
+        if (!(eq(key, name) || (legacy && g_str_has_prefix(id, key)) || (!removing && prefix))) continue;
+        if (match) ambiguous = TRUE;
+        match = item;
+    }
+    if (ambiguous) return failure("Ambiguous app name. Choose a keyword from :apps");
+    return match ? json_object_ref(match) : failure("Unknown web app. See :apps for keywords");
 }
 
 void pwa_query(Tab *tab, gboolean with_icon, GCancellable *cancel, GAsyncReadyCallback callback,
@@ -116,8 +224,7 @@ JsonObject *pwa_finish(GObject *source, GAsyncResult *res) {
     if (!id || !same_origin(page, start)) return failure("Invalid web app origin or scope");
     json_object_remove_member(info, "page");
     setstr(info, "app_id", id);
-    g_autoptr(JsonObject) previous = lookup(id);
-    setbool(info, "installed", previous != NULL);
+    setbool(info, "installed", assign_keyword(info));
     return g_steal_pointer(&info);
 }
 
@@ -154,6 +261,7 @@ JsonObject *pwa_install(JsonObject *info) {
     g_autofree guchar *png = g_base64_decode(str(info, "icon"), &size);
     json_object_remove_member(info, "icon");
     setbool(info, "installed", TRUE);
+    assign_keyword(info);
     g_autofree char *data = encode(info);
     g_autofree char *old = NULL;
     g_file_get_contents(record, &old, NULL, NULL);
@@ -172,7 +280,7 @@ JsonObject *pwa_install(JsonObject *info) {
         return failure(err->message);
     }
     if (!saved) g_unlink(icon);
-    notice("Installed %s · :apps to manage", str(info, "name"));
+    notice("Installed %s · :app-open %s", str(info, "name"), str(info, "keyword"));
     return json_object_ref(info);
 }
 
@@ -180,17 +288,19 @@ static gboolean remove_file(const char *path) {
     return !g_unlink(path) || errno == ENOENT;
 }
 
-JsonObject *pwa_manage(const char *method, const char *id) {
+JsonObject *pwa_manage(const char *method, const char *query) {
     if (browser.private_mode) return failure("Web apps disabled in private mode");
     if (eq(method, "pwa_list")) {
         JsonObject *out = json_object_new();
         setarr(out, "apps", installed());
         return out;
     }
-    g_autoptr(JsonObject) info = lookup(id);
-    if (!info) return failure("Unknown web app id");
+    gboolean removing = eq(method, "pwa_uninstall");
+    g_autoptr(JsonObject) info = resolve(query, removing);
+    if (has(info, "error")) return g_steal_pointer(&info);
+    const char *id = str(info, "app_id");
     g_autofree char *icon = record_path(id, "png");
-    if (eq(method, "pwa_uninstall")) {
+    if (removing) {
         g_autofree char *launcher = launcher_path(id);
         g_autofree char *record = record_path(id, "json");
         if (!remove_file(launcher) || !remove_file(icon) || !remove_file(record))
@@ -247,12 +357,14 @@ void pwa_prompt(void) {
 void pwa_complete(const char *query) {
     if (browser.private_mode) return;
     g_autoptr(JsonArray) items = installed();
+    g_autofree char *key = g_utf8_casefold(query, -1);
     for (guint i = 0; i < json_array_get_length(items); i++) {
         JsonObject *info = json_array_get_object_element(items, i);
-        const char *id = str(info, "app_id");
-        if (g_str_has_prefix(id, query) || strstr(str(info, "name"), query)) {
+        const char *word = str(info, "keyword");
+        g_autofree char *name = g_utf8_casefold(str(info, "name"), -1);
+        if (g_str_has_prefix(word, key) || strstr(name, key)) {
             g_autofree char *detail = g_strdup_printf("%s · %s", str(info, "name"), str(info, "scope"));
-            suggest(id, detail);
+            suggest(word, detail);
         }
     }
 }
@@ -270,44 +382,39 @@ static char *app_logo(const char *id, const char *name) {
     return g_markup_printf_escaped("<span class=logo aria-hidden=true>%s</span>", initial);
 }
 
-static void show_apps(JsonArray *items) {
+static void show_apps(void) {
+    g_autoptr(JsonArray) items = installed();
     if (!json_array_get_length(items))
         return show_text("Web apps", "No apps installed. Use :app-install on a web app's page.");
     g_autoptr(GString) html = g_string_new(
-        "<style>article{display:flex;align-items:center;gap:20px;padding:20px;"
-        "margin:16px 0;background:#191f26;border:1px solid #2b3540;border-radius:16px}"
-        ".logo{flex:none;width:72px;height:72px;border-radius:16px;display:grid;place-items:center;"
-        "background:#263a40;color:#71e8bf;font-size:32px;font-weight:600;text-transform:uppercase}"
-        "article div{min-width:0}strong{font-size:19px}small{display:block;margin:4px 0 10px}"
-        "code{color:#71e8bf}article code{color:#96a6b7;font-size:13px}b{color:#71e8bf}</style>"
-        "Use <code>:app-open</code> or <code>:app-remove</code> with a unique ID prefix.");
+        "<style>body{font-family:sans-serif}h1{margin-bottom:8px;letter-spacing:-1px}"
+        "header{color:#aab9c7;font-size:15px}code{color:#71e8bf}"
+        "main{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr));"
+        "gap:16px;margin:32px 0}button{display:flex;flex-direction:column;align-items:center;"
+        "gap:14px;padding:22px 8px 18px;min-width:0;background:#191f26;color:inherit;"
+        "border:1px solid #2b3540;border-radius:18px;cursor:pointer;font:600 15px monospace}"
+        "button:hover,button:focus-visible{border-color:#71e8bf;background:#20322f;color:#71e8bf}"
+        ".logo{width:72px;height:72px;border-radius:16px;display:grid;place-items:center;"
+        "background:#263a40;color:#71e8bf;font:600 32px sans-serif;text-transform:uppercase}"
+        "button span{max-width:100%;overflow-wrap:anywhere}</style>"
+        "<header>Choose an app or type <code>:app-open</code> followed by its keyword.</header><main>");
     for (guint i = 0; i < json_array_get_length(items); i++) {
         JsonObject *info = json_array_get_object_element(items, i);
         const char *id = str(info, "app_id"), *name = str(info, "name");
         g_autofree char *logo = app_logo(id, name);
-        g_autofree char *details = g_markup_printf_escaped(
-            "<div><strong>%s</strong><small>%s</small><code><b>%.8s</b>%s</code></div>", name,
-            str(info, "start_url"), id, id + 8);
-        g_string_append_printf(html, "<article>%s%s</article>", logo, details);
+        g_autofree char *title = g_markup_printf_escaped("%s · %s", name, str(info, "start_url"));
+        g_string_append_printf(html, "<button data-app='%s' title='%s'>%s<span>%s</span></button>", id,
+                               title, logo, str(info, "keyword"));
     }
+    g_string_append(html, "</main>");
     show_page("Web apps", html->str);
+    current_tab()->app_menu = TRUE;
 }
 
 void pwa_command(const char *cmd, const char *args) {
     if (browser.private_mode) return notice("Web apps disabled in private mode");
     if (eq(cmd, "app-install")) return pwa_query(current_tab(), TRUE, NULL, install_ready, NULL);
-    g_autoptr(JsonArray) items = installed();
-    if (eq(cmd, "apps")) return show_apps(items);
-    const char *match = NULL;
-    for (guint i = 0; i < json_array_get_length(items); i++) {
-        JsonObject *info = json_array_get_object_element(items, i);
-        const char *id = str(info, "app_id");
-        if (*args && g_str_has_prefix(id, args)) {
-            if (match) return notice("Ambiguous app id");
-            match = id;
-        }
-    }
-    if (!match) return notice("Specify an installed app id from :apps");
-    g_autoptr(JsonObject) out = pwa_manage(eq(cmd, "app-open") ? "pwa_launch" : "pwa_uninstall", match);
+    if (eq(cmd, "apps")) return show_apps();
+    g_autoptr(JsonObject) out = pwa_manage(eq(cmd, "app-open") ? "pwa_launch" : "pwa_uninstall", args);
     if (has(out, "error")) notice("%s", str(out, "error"));
 }

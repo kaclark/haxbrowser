@@ -64,6 +64,7 @@ JsonObject *tab_info(Tab *t) {
     if (t->manifest) setbool(o, "manifest", TRUE);
     if (t->pwa) {
         setstr(o, "app_id", str(t->pwa, "app_id"));
+        setstr(o, "keyword", str(t->pwa, "keyword"));
         setbool(o, "in_scope", pwa_in_scope(t));
     }
     setbool(o, "muted", webkit_web_view_get_is_muted(t->view));
@@ -296,6 +297,8 @@ static void message(WebKitUserContentManager *manager, WebKitJavascriptResult *r
     if (eq(type, "error")) record(tab, type, detail, 0);
     if (eq(type, "notice")) notice("%s", detail);
     if (tab != current_tab() || app.mode == COMMAND) return;
+    if (eq(type, "launch") && tab->app_menu && eq(uri(tab), "about:blank"))
+        return pwa_command("app-open", detail);
     if (eq(type, "insert") && enabled("input.insert_mode.auto_enter") && app.mode != PASS) mode(INSERT);
     if (eq(type, "normal") &&
         (app.mode == HINT || (app.mode == INSERT && enabled("input.insert_mode.auto_leave"))))
@@ -329,7 +332,10 @@ static void loaded(WebKitWebView *view, WebKitLoadEvent event, Tab *tab) {
         if (current_tab() == tab && app.mode != COMMAND && enabled("input.insert_mode.leave_on_load"))
             mode(NORMAL);
     }
-    if (event == WEBKIT_LOAD_COMMITTED) tab->manifest = FALSE;
+    if (event == WEBKIT_LOAD_COMMITTED) {
+        tab->manifest = FALSE;
+        if (!eq(uri(tab), "about:blank")) tab->app_menu = FALSE;
+    }
     if (event == WEBKIT_LOAD_FINISHED) visit(tab);
     if (event == WEBKIT_LOAD_COMMITTED || event == WEBKIT_LOAD_FINISHED) {
         g_autofree char *url = g_strndup(uri(tab), strcspn(uri(tab), "?#"));
@@ -768,7 +774,7 @@ int main(int argc, char **argv) {
     g_autofree char *session_name = NULL, *app_id = NULL;
     GOptionEntry options[] = {
         {"version", 0, 0, G_OPTION_ARG_NONE, &version, "Print browser version", NULL},
-        {"app", 0, 0, G_OPTION_ARG_STRING, &app_id, "Launch an installed web app", "ID"},
+        {"app", 0, 0, G_OPTION_ARG_STRING, &app_id, "Launch an installed web app", "KEYWORD"},
         {"session", 0, 0, G_OPTION_ARG_STRING, &session_name, "Load a named session", "NAME"},
         {"private", 0, 0, G_OPTION_ARG_NONE, &browser.private_mode,
          "Use ephemeral site data and history", NULL},

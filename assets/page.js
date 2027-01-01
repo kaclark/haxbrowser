@@ -2,6 +2,12 @@
 // Runs in a WebKit isolated script world. The page cannot replace the registry.
 (() => {
   const send = (type, detail = '') => window.webkit.messageHandlers.hax.postMessage({type, detail});
+  if (location.href === 'about:blank') {
+    document.addEventListener('click', e => {
+      const tile = e.target.closest('button[data-app]');
+      if (tile) send('launch', tile.dataset.app);
+    });
+  }
   if (isSecureContext && /^https?:$/.test(location.protocol)) {
     let manifest = false;
     const checkManifest = () => {
@@ -282,7 +288,12 @@
     if (el?.matches(':disabled,[aria-disabled=true]')) throw Error('Control disabled');
     el?.scrollIntoView({block:'nearest'});
     el?.focus();
-    if (op === 'click') el.click();
+    if (op === 'click') {
+      // Let the controller verify focus before opening a new app window.
+      const tile = location.href === 'about:blank' && el.closest('button[data-app]');
+      if (tile) return {launchApp:tile.dataset.app};
+      el.click();
+    }
     if (op === 'fill' || op === 'select') {
       if (op === 'select') {
         if (!el.matches('select') || ![...el.options].some(o => o.value === p.value && !o.matches(':disabled')))

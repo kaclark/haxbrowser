@@ -137,6 +137,11 @@ class WebApp(Fixture):
             body = json.dumps({"id": "notes#ignored", "name": "Notes <test> & co\nExec=untrusted",
                                "start_url": "../notes/start?app=1", "scope": "../notes/",
                                "display": "standalone", "icons": [{"src":"icon.png", "sizes":"256x256"}]})
+        elif self.path == "/notes-extra":
+            body = '<link rel="manifest" href="/extra.webmanifest"><p>More notes</p>'
+        elif self.path == "/extra.webmanifest":
+            kind = "application/manifest+json"
+            body = json.dumps({"id": "/extra", "name": "Notes Plus", "start_url": "/notes-extra"})
         elif self.path == "/assets/icon.png":
             kind = "image/png"
             body = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
@@ -206,6 +211,7 @@ def web_apps():
         app_id = info["app_id"]
         installed = tool("pwa_install", tab=active()["id"])
         assert installed["installed"] and installed["app_id"] == app_id
+        assert installed["keyword"] == "notes"
         assert tool("pwa_install") == installed
         assert tool("pwa_info") == installed
         assert tool("pwa_list")["apps"] == [installed]
@@ -220,22 +226,63 @@ def web_apps():
         if shutil.which("desktop-file-validate"):
             sp.run(["desktop-file-validate", launcher], check=True)
         launch = ["./haxbrowser", *PROFILE_ARGS, "--app", app_id]
+        # An existing installation gains a keyword without needing a reinstall.
+        record = icon.with_suffix(".json")
+        legacy = json.loads(record.read_text())
+        del legacy["keyword"]
+        record.write_text(json.dumps(legacy))
         ex("apps")
-        tool("wait", text=app_id, selector="article img.logo")
-        assert "Notes <test> & co" in tool("read")["text"]
+        tool("wait", text="notes", selector="main button img.logo")
+        assert app_id not in tool("read")["text"]
+        assert json.loads(record.read_text())["keyword"] == "notes"
+        assert "Notes <test> & co" in cli("evaluate", expression="document.querySelector('button').title")["value"]
         assert cli("evaluate", expression="""document.images[0].naturalWidth > 0 &&
             document.images[0].src.startsWith('data:image/png;base64,')""")["value"]
+        tool("click", selector="button img")
+        tool("wait", text="Cached page")
+        assert active()["keyword"] == "notes"
+        tool("close", tab=active()["id"])
         keys("d")
         saved = icon.read_bytes()
         icon.unlink()
         ex("apps")
-        tool("wait", text=app_id, selector="article span.logo")
+        tool("wait", text="notes", selector="button span.logo")
         assert cli("evaluate", expression="document.querySelector('.logo').textContent")["value"] == "N"
         icon.write_bytes(saved)
         keys("d")
-        ex("app-open Notes", "Tab")
+        tool("navigate", url=base + "/notes-extra")
+        tool("wait", text="More notes")
+        assert tool("pwa_install")["keyword"] == "notes-2"
+        assert tool("pwa_install")["keyword"] == "notes-2"
+        assert "Ambiguous" in cli("pwa_launch", False, keyword="not")["error"]
+        assert "Unknown" in cli("pwa_uninstall", False, keyword="not")["error"]
+        assert len(tool("pwa_list")["apps"]) == 2
+        ex("apps")
+        tool("wait", text="notes-2")
+        assert cli("evaluate", expression="""(() => {
+            const [a,b] = document.querySelectorAll('button');
+            return a.offsetLeft < b.offsetLeft && a.offsetTop === b.offsetTop &&
+              a.querySelector('img').offsetTop < a.querySelector('span').offsetTop;
+        })()""")["value"]
+        # A normal mouse click takes the separate, local page message path.
+        point = cli("evaluate", expression="""(() => {
+            const r = document.querySelector('button').getBoundingClientRect();
+            return [r.x + r.width / 2, r.y + r.height / 2];
+        })()""")["value"]
+        tool("pointer", action="click", x=int(point[0]), y=int(point[1]))
+        time.sleep(.3)
+        tool("wait", text="Cached page")
+        assert active()["keyword"] == "notes"
+        tool("close", tab=active()["id"])
+        keys("d")
+        ex("app-remove notes-2")
+        assert tool("pwa_list")["apps"] == [installed]
+        ex("app-open NoTeS")
         tool("wait", text="Cached page")
         assert active()["app_id"] == app_id
+        tool("close", tab=active()["id"])
+        ex("app-open UNTRUSTED", "Tab")
+        tool("wait", text="Cached page")
         tool("close", tab=active()["id"])
         sp.run(launch, check=True, timeout=5)
         tool("wait", text="Cached page · Signed in")
@@ -254,7 +301,7 @@ def web_apps():
         server.shutdown()
 
     # The origin is unreachable. A new WebKit process must load from the persisted service worker.
-    start("--app", app_id)
+    start("--app", "notes")
     tool("wait", text="Cached page · Signed in", timeout=10000)
     assert len(tool("tabs")["tabs"]) == 1 and active()["in_scope"]
     keys("F8")
@@ -268,10 +315,10 @@ def web_apps():
     stop()
     start(url + "/account")
     tool("wait", text="Signed in")
-    tab = tool("pwa_launch", app_id=app_id)
+    tab = tool("pwa_launch", keyword="notes")
     tool("wait", text="Cached page")
     tool("close", tab=tab["id"])
-    assert not tool("pwa_uninstall", app_id=app_id)["installed"]
+    assert not tool("pwa_uninstall", keyword="notes")["installed"]
     assert not launcher.exists() and not icon.exists() and not tool("pwa_list")["apps"]
     assert "Unknown" in cli("pwa_launch", False, app_id=app_id)["error"]
     stop()

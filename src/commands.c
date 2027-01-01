@@ -135,7 +135,8 @@ static void edited(GtkEditable *entry, Window *owner) {
 static void entered(GtkEntry *entry, Window *owner) {
     (void)entry;
     if (owner != win || app.mode != COMMAND) return;
-    if (app.index < 0 && enabled("completion.use_best_match") && app.suggestions->len)
+    if (app.index < 0 && enabled("completion.use_best_match") && app.suggestions->len &&
+        !g_str_has_prefix(entry_text(), ":app-remove ") && !g_str_has_prefix(entry_text(), ":app-open "))
         replace_entry(((Suggestion *)app.suggestions->pdata[0])->text);
     g_autofree char *line = g_strdup(entry_text());
     if (*line && g_strcmp0(line, g_queue_peek_head(&history))) {

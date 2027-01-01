@@ -65,15 +65,17 @@ Visit an HTTPS site with a [web app manifest](https://www.w3.org/TR/appmanifest/
 | Command | Action |
 | --- | --- |
 | `:app-install` | Install from the current page or refresh an existing installation, including its icon and start URL. |
-| `:apps` | Show this profile's apps, start URLs and IDs. |
-| `:app-open ID` | Launch in a dedicated window. Type part of the app name and press Tab to complete the ID. |
-| `:app-remove ID` | Remove the launcher, icon and app record. Open windows and shared site data remain. |
+| `:apps` | Open a grid of app icons and keywords. Click a tile to launch it. Hover to see the full name and site. |
+| `:app-open pulse` | Open the app with keyword `pulse` in a dedicated window. Tab completes a name or keyword. |
+| `:app-remove pulse` | Remove the launcher, icon and app record. Open windows and shared site data remain. |
 
-Both ID commands accept a unique prefix. From a terminal, use `./haxbrowser --profile work --app FULL_ID`. When the profile is running, desktop and terminal launches use its control socket and respect F8 pause. While paused, you can still launch from `:app-open`. A cold launch starts just the app. App tabs are excluded from saved browser sessions.
+Haxbrowser assigns a short keyword from the app name, including for existing installations. For example, Pulse Music Library becomes `pulse`. If another app already uses the keyword, Haxbrowser adds a suffix such as `pulse-2`. Updates keep the same keyword. Launching accepts a unique prefix. For removal, use the keyword or full name. Matching ignores case.
+
+From a terminal, use `haxbrowser --profile work --app pulse`. Existing desktop launchers continue to work. When the profile is running, desktop and terminal launches use its control socket and respect F8 pause. While paused, you can still launch from `:app-open`. A cold launch starts just the app. App tabs are excluded from saved browser sessions.
 
 Apps share the profile's sign-ins, [WebKit site storage](https://webkitgtk.org/reference/webkit2gtk/stable/flags.WebsiteDataTypes.html) and agent controls. The tab bar returns when you leave the app's scope or open another tab. The URL and F8 control stay visible in the status bar. Use Ctrl+V for the site's own keyboard shortcuts and Shift+Esc to return to browser commands.
 
-For agent use, call `pwa_info` with a tab ID to inspect the manifest. After user authorization, call `pwa_install` with that tab ID. Pass the returned `app_id` to `pwa_launch`, then use `wait` on the returned tab. `tabs` reports `manifest` when discovered, plus `app_id` and `in_scope` for launched app tabs. `pwa_list` returns the installed records. `pwa_uninstall` takes the full `app_id`.
+For agent use, call `pwa_info` with a tab ID to inspect the manifest. After user authorization, call `pwa_install` with that tab ID. Pass the `keyword` from `pwa_install` or `pwa_list` to `pwa_launch`, then use `wait` on the returned tab. Both `pwa_launch` and `pwa_uninstall` accept `{"keyword":"pulse"}` or the original `app_id`. The `tabs` tool reports `manifest` when discovered, plus `keyword`, `app_id` and `in_scope` for launched app tabs.
 
 The installer requires a name or short name. The start URL, scope and manifest ID must share the page's origin, and the start URL must fall within scope. The installer fetches the manifest from the page, so site fetch restrictions can prevent installation. All apps use a dedicated GTK window regardless of the requested display mode. Haxbrowser leaves CSS display-mode detection to WebKit and never forces fullscreen. Offline launches depend on the site's service worker and cached content. Installing an app does not download the entire site.
 

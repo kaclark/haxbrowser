@@ -46,6 +46,7 @@ typedef struct {
     int min, max; // 0,0 denotes string
 } Field;
 static const Field fields[] = {
+    {"keyword", "Short web app keyword from pwa_list, such as pulse.", 0, 0},
     {"app_id", "Profile-specific web app id from pwa_list or pwa_install.", 0, 0},
     {"tab", "Stable tab id from tabs. Defaults to the foreground tab.", 1, G_MAXINT},
     {"url", "Absolute HTTP(S) URL.", 0, 0},
@@ -74,9 +75,10 @@ static const Tool tools[] = {
     {"pwa_install", "Install or update the web app and its desktop launcher with user authorization.",
      "", "tab"},
     {"pwa_list", "List installed web apps in this profile.", "", ""},
-    {"pwa_launch", "Launch an installed web app in a visible window. Follow with wait.", "app_id", ""},
-    {"pwa_uninstall", "Remove a web app and launcher with user authorization. Keeps shared site data.",
-     "app_id", ""},
+    {"pwa_launch", "Launch by keyword or app_id in a visible window. Follow with wait.", "",
+     "keyword app_id"},
+    {"pwa_uninstall", "Remove by keyword or app_id with user authorization. Keeps shared site data.", "",
+     "keyword app_id"},
     {"tabs", "List the user's open tabs, ids, loading and history state. Check first.", "", ""},
     {"history", "Search the profile's recent visits. Optional text filter, 100 rows per offset.", "",
      "text offset"},
@@ -199,6 +201,9 @@ char *validate(const char *method, JsonObject *args) {
                    (!*json_node_get_string(v) && !eq(f->name, "text") && !eq(f->name, "value")))
             return g_strdup_printf("Invalid string: %s", f->name);
     }
+    if ((eq(method, "pwa_launch") || eq(method, "pwa_uninstall")) &&
+        has(args, "keyword") == has(args, "app_id"))
+        return g_strdup("Supply either keyword or app_id");
     gboolean target = has(args, "ref") || has(args, "selector");
     if (has(args, "ref") && has(args, "selector")) return g_strdup("Choose ref or selector");
     if (!target && (contains("click fill select", method) ||
